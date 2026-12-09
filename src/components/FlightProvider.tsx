@@ -4,8 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { usePathname, useRouter } from "next/navigation";
 import type { Destination, Point } from "@/lib/flight2d";
 
-const FLIGHT_DURATION = 1.5; // seconds
-const CLOSE_MS = 480;
+const FLIGHT_DURATION = 1.0; // seconds
+const CLOSE_MS = 360;
 const ROUTES: Record<Destination, string> = { home: "/", stage: "/stage/" };
 
 type Flight = { to: Destination; phase: "in" | "landing" | "out"; key: number; cx?: number; cy?: number };
@@ -136,8 +136,8 @@ function Overlay({ flight, hostRef }: { flight: Flight; hostRef: React.RefObject
       role="presentation"
       style={{
         animation: closing
-          ? `${name} .45s cubic-bezier(.65,0,.35,1) both`
-          : "ov-in .4s cubic-bezier(.65,0,.35,1) both",
+          ? `${name} .34s cubic-bezier(.65,0,.35,1) both`
+          : "ov-in .3s cubic-bezier(.65,0,.35,1) both",
       }}
     >
       {closing && (
