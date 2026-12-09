@@ -1,10 +1,16 @@
 import type { NextConfig } from "next";
 
+const basePath = "/portfolio";
+
 const nextConfig: NextConfig = {
-  output: 'export',  
-  basePath: '/portfolio',    
+  output: "export",
+  basePath,
+  trailingSlash: true,
   images: {
-    unoptimized: true,  
+    unoptimized: true,
+  },
+  env: {
+    NEXT_PUBLIC_BASE_PATH: basePath,
   },
 };
 

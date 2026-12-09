@@ -1,33 +1,22 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Bricolage_Grotesque, Instrument_Sans, JetBrains_Mono } from "next/font/google";
+import FlightProvider from "@/components/FlightProvider";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+const display = Bricolage_Grotesque({ subsets: ["latin"], axes: ["opsz"], variable: "--f-display" });
+const sans = Instrument_Sans({ subsets: ["latin"], variable: "--f-sans" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--f-mono" });
 
 export const metadata: Metadata = {
   title: "Elyas Rabhiu | Portfolio",
-  description: "Portfolio étudiant BUT Informatique - Fullstack & Admin Sys",
+  description: "Portfolio d'Elyas Rabhiu, étudiant en BUT Informatique — développeur fullstack à Lille.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
-        {children}
+    <html lang="fr" className={`${display.variable} ${sans.variable} ${mono.variable}`}>
+      <body>
+        <FlightProvider>{children}</FlightProvider>
       </body>
     </html>
   );
