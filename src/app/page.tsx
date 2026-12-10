@@ -204,6 +204,11 @@ export default function Home() {
                         {p.demo.label} ↗
                       </a>
                     )}
+                    {p.stage && (
+                      <FlyButton to="stage" className="project-stage-link">
+                        Voir le stage →
+                      </FlyButton>
+                    )}
                   </div>
                 </div>
               </article>

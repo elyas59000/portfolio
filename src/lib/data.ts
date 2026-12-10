@@ -4,9 +4,9 @@ export const profile = {
   role: "Développeur Fullstack · Lille",
   pitch:
     "Étudiant en 3ᵉ année de B.U.T Informatique, je dispose de compétences en conception et réalisation d'applications.",
-  email: "elyas.rabhiu.etu@univ-lille.fr",
+  email: "elyas.rabhiu@gmail.com",
   github: "https://github.com/elyas59000",
-  linkedin: "https://www.linkedin.com/in/portfolio-89b72a382/",
+  linkedin: "https://www.linkedin.com/in/elyas-rabhiu-89b72a382/",
   cv: "/cv.pdf",
   domain: "elyas-rabhiu.fr",
 };
@@ -48,6 +48,8 @@ export type Project = {
   repo: string;
   image: string;
   demo?: { href: string; label: string };
+  /** Links to the internship page (with the flight transition). */
+  stage?: boolean;
 };
 
 export const projects: Project[] = [
@@ -58,6 +60,7 @@ export const projects: Project[] = [
     tech: ["Laravel", "PHP", "Eloquent ORM", "MySQL", "Architecture MVC", "Algorithme FIFO"],
     repo: "https://github.com/elyas59000/supermoto-garage",
     image: "/supermoto.png",
+    stage: true,
   },
   {
     num: "02",
@@ -130,5 +133,5 @@ export const stage = {
       desc: "Avancement des réparations en temps réel et temps d'attente estimé, consultables sans connexion.",
     },
   ],
-  stack: ["Laravel 11", "PHP", "MySQL", "Eloquent ORM", "Blade", "Figma", "Laragon", "InfinityFree"],
+  stack: ["Laravel 11", "PHP", "MySQL", "Eloquent ORM", "Blade", "Laragon"],
 };

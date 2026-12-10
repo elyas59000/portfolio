@@ -585,6 +585,18 @@ mark {
 .project-links a:hover {
   color: var(--orange-l);
 }
+.project-stage-link {
+  all: unset;
+  cursor: pointer;
+  color: var(--orange-l);
+}
+.project-stage-link:hover {
+  color: var(--paper);
+}
+.project-stage-link:focus-visible {
+  outline: 2px solid var(--orange-l);
+  outline-offset: 4px;
+}
 
 /* ---------- Footer ---------- */
 .footer {

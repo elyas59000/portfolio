@@ -163,7 +163,7 @@ export function play({
     );
   };
 
-  const pre = 140,
+  const pre = 100,
     fly = Math.max(500, duration * 1000);
   let raf = 0,
     arrived = false;
