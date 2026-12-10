@@ -133,5 +133,5 @@ export const stage = {
       desc: "Avancement des réparations en temps réel et temps d'attente estimé, consultables sans connexion.",
     },
   ],
-  stack: ["Laravel 11", "PHP", "MySQL", "Eloquent ORM", "Blade", "Laragon"],
+  stack: ["Laravel 11", "PHP", "MySQL", "Eloquent ORM", "Blade", "XAMPP"],
 };

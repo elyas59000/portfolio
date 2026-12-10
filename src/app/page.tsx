@@ -104,7 +104,6 @@ export default function Home() {
               BUT Informatique — 3ᵉ année <span className="badge">En cours</span>
             </h3>
             <div className="tl-place">IUT A — Université de Lille</div>
-            <p className="tl-desc">En recherche d&apos;alternance ou de stage technique.</p>
           </div>
 
           <div className="tl-date">2025 — 2026</div>
