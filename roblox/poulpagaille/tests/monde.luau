@@ -68,21 +68,75 @@ end
 assert(Missions.toutesFinies(liste))
 print(`OK : {#Missions.CATALOGUE} missions faisables, {pieces} pièces dans la carte`)
 
--- Option : exporter la géométrie pour un aperçu.
-if process.args[1] then
-	local sortie = {}
-	local function exporter(racine, groupe, decalage)
-		for _, d in racine:GetDescendants() do
-			if d:IsA("BasePart") and d.Transparency < 1 then
-				local cf = decalage * d.CFrame
-				local forme = if d.ClassName == "WedgePart" then "Wedge" elseif d:FindFirstChildOfClass("SpecialMesh") then "Ball" else d.Shape.Name
-				table.insert(sortie, { g = groupe, n = d.Name, f = forme, s = { d.Size.X, d.Size.Y, d.Size.Z }, c = { cf:GetComponents() }, k = { d.Color.R, d.Color.G, d.Color.B }, t = d.Transparency, e = d.Material.Name == "Neon" })
-			end
+-- Modèles Blender : tous ceux utilisés existent et se décodent correctement.
+local Lecteur = charger("src/shared/Lecteur.luau")
+local function lireModele(nom: string)
+	local dossier = `src/modeles/{nom}/`
+	local parties = {}
+	local morceaux = {}
+	for _, fichier in fs.readDir(dossier) do
+		local p = string.match(fichier, "^(P%d+)%.luau$")
+		if p then
+			morceaux[p] = luau.load(fs.readFile(dossier .. fichier))()
 		end
 	end
-	local CF = env.CFrame
-	exporter(monde.modele, "monde", CF.new())
-	exporter(poulpe, "poulpe", CF.new(-8, 2.15, -8) * CF.Angles(0, math.rad(200), 0))
-	exporter(astik, "robot", CF.new(4, 2.7, -8) * CF.Angles(0, 0, 0))
-	fs.writeFile(process.args[1], serde.encode("json", sortie))
+	env.script = morceaux
+	env.require = function(x)
+		return x
+	end
+	for _, partie in charger(dossier .. "init.luau") do
+		local g = Lecteur.lire(partie.donnees)
+		for i = 1, #g.triangles, 9 do
+			for k = 0, 8 do
+				local max = #(if k < 3 then g.sommets elseif k < 6 then g.normales else g.couleurs) / 3
+				assert(g.triangles[i + k] <= max, "indice hors limites : " .. nom)
+			end
+		end
+		table.insert(parties, { g = g, teinte = partie.teinte })
+	end
+	return parties
+end
+local modeles, poses, visibles = {}, {}, {}
+local function pose(nom: string, cf, echelle: number?, teinte)
+	modeles[nom] = modeles[nom] or lireModele(nom)
+	table.insert(poses, { n = nom, c = { cf:GetComponents() }, e = echelle or 1, k = if teinte then { teinte.R, teinte.G, teinte.B } else nil })
+end
+local function piece(d, cf)
+	if d.Transparency < 1 then
+		table.insert(visibles, { n = d.Name, f = if d.ClassName == "WedgePart" then "Wedge" else d.Shape.Name, s = { d.Size.X, d.Size.Y, d.Size.Z }, c = { cf:GetComponents() }, k = { d.Color.R, d.Color.G, d.Color.B }, t = d.Transparency, e = d.Material.Name == "Neon" })
+	end
+end
+for _, d in monde.modele:GetDescendants() do
+	if d:GetAttribute("Modele") then
+		pose(d:GetAttribute("Modele"), d:GetAttribute("Repere"), d:GetAttribute("Echelle"), d:GetAttribute("Teinte"))
+	elseif d:IsA("BasePart") then
+		local p = d.Parent
+		if d:GetAttribute("Garder") or not (p:GetAttribute("Modele") or p:GetAttribute("Masquer")) then
+			piece(d, d.CFrame)
+		end
+	end
+end
+local CF = env.CFrame
+local corail = Config.Teintes[1].couleur
+for i, ou in { CF.new(-9, 2.15, -4) * CF.Angles(0, math.rad(200), 0), CF.new(-15, 2.15, -7) * CF.Angles(0, math.rad(150), 0) } do
+	local teinte = if i == 1 then corail else Config.Teintes[2].couleur
+	pose("poulpe_corps", ou, 1, teinte)
+	pose("poulpe_yeux", ou)
+	for _, d in poulpe:GetChildren() do
+		if d.Name == "Tentacule" or d.Name == "Bout" then
+			pose("poulpe_" .. string.lower(d.Name), ou * d.CFrame, 1, teinte)
+		end
+	end
+end
+local ouRobot = CF.new(4, 2.7, -6) * CF.Angles(0, math.rad(130), 0)
+pose("robot", ouRobot)
+for _, n in { "Visiere", "Gyrophare" } do
+	local p = astik:FindFirstChild(n)
+	piece(p, ouRobot * p.CFrame)
+end
+print(`OK : {#poses} modèles Blender posés`)
+
+-- Option : exporter la scène pour un aperçu.
+if process.args[1] then
+	fs.writeFile(process.args[1], serde.encode("json", { visibles = visibles, poses = poses, modeles = modeles }))
 end

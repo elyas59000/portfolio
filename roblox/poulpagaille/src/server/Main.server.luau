@@ -447,6 +447,8 @@ rEncre.OnServerEvent:Connect(function(joueur: Player, vise: unknown)
 			if genre then
 				cible:SetAttribute("Encrable", nil)
 				tacher(cible)
+				cible:SetAttribute("Teinte", ENCRE)
+				cible:SetAttribute("Encre", true)
 				gagner(joueur, 2)
 				evenement("encre:" .. genre :: string)
 				return
@@ -738,6 +740,11 @@ local function boucle()
 	end
 end
 
+-- La carte visible dans Studio n'est qu'un aperçu : on la reconstruit à chaque manche.
+local apercu = workspace:FindFirstChild("Apercu")
+if apercu then
+	apercu:Destroy()
+end
 Monde.ambiance()
 task.spawn(boucle)
 Players.PlayerAdded:Connect(arriver)

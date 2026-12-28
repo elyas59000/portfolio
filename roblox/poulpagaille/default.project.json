@@ -3,16 +3,28 @@
   "tree": {
     "$className": "DataModel",
     "Workspace": {
-      "$properties": { "StreamingEnabled": false, "FallenPartsDestroyHeight": -80 }
+      "$properties": {
+        "StreamingEnabled": false,
+        "FallenPartsDestroyHeight": -80
+      }
     },
     "Players": {
-      "$properties": { "CharacterAutoLoads": false }
+      "$properties": {
+        "CharacterAutoLoads": false
+      }
     },
     "ReplicatedStorage": {
-      "Commun": { "$path": "src/shared" }
+      "Commun": {
+        "$path": "src/shared"
+      },
+      "Modeles": {
+        "$path": "src/modeles"
+      }
     },
     "ServerScriptService": {
-      "Jeu": { "$path": "src/server" }
+      "Jeu": {
+        "$path": "src/server"
+      }
     },
     "StarterPlayer": {
       "$properties": {
@@ -20,9 +32,18 @@
         "LoadCharacterAppearance": false,
         "CameraMaxZoomDistance": 30
       },
-      "StarterPlayerScripts": { "Client": { "$path": "src/client/Client.client.luau" } },
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/client/Client.client.luau"
+        },
+        "Habillage": {
+          "$path": "src/client/Habillage.client.luau"
+        }
+      },
       "StarterCharacterScripts": {
-        "Animate": { "$path": "src/character/Animate.client.luau" }
+        "Animate": {
+          "$path": "src/character/Animate.client.luau"
+        }
       }
     }
   }

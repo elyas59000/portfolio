@@ -15,6 +15,7 @@ function Poulpe.fabriquer(couleur: Color3): Model
 	local racine = Formes.piece(modele, "HumanoidRootPart", Vector3.new(2, 2, 2), CFrame.new(), couleur)
 	racine.Transparency = 1
 	modele.PrimaryPart = racine
+	modele:SetAttribute("Personnage", "poulpe")
 
 	local function fixer(p: BasePart, peau: boolean)
 		p.CanCollide = false

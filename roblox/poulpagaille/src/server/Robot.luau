@@ -53,19 +53,20 @@ function Robot.fabriquer(): Model
 	local racine = Formes.piece(m, "HumanoidRootPart", Vector3.new(3, 3, 3), CFrame.new(), blanc)
 	racine.Transparency = 1
 	m.PrimaryPart = racine
+	m:SetAttribute("Personnage", "robot")
 	local cuve = Formes.cylindre(m, "Cuve", 4.2, 4.4, 0, -1.4, 0, blanc)
 	Formes.cylindre(m, "Bande", 4.4, 0.7, 0, 0.2, 0, bleu)
 	Formes.cylindre(m, "Brosse", 5.4, 0.9, 0, -2.6, 0, bleu, Enum.Material.Fabric)
 	Formes.cylindre(m, "Chassis", 4.6, 0.5, 0, -1.8, 0, gris, Enum.Material.Metal)
 	Formes.boule(m, "Head", 3.9, 0, 3.2, 0, blanc)
-	local visiere = Formes.piece(m, "Visiere", Vector3.new(2.8, 0.9, 0.6), CFrame.new(0, 3.5, -1.8), ETATS.Patrouille, Enum.Material.Neon)
+	local visiere = Formes.piece(m, "Visiere", Vector3.new(2.5, 0.55, 0.5), CFrame.new(0, 3.6, -1.65), ETATS.Patrouille, Enum.Material.Neon)
 	Formes.cylindre(m, "Gyrophare", 0.9, 0.8, 0, 5, 0, ETATS.Patrouille, Enum.Material.Neon)
-	-- balai et ventouse en guise de bras
+	-- bras, balai et plumeau
 	Formes.piece(m, "Bras", Vector3.new(0.6, 0.6, 3), CFrame.new(-2.5, 0.8, -1.2), gris)
 	Formes.piece(m, "Bras", Vector3.new(0.6, 0.6, 3), CFrame.new(2.5, 0.8, -1.2), gris)
 	Formes.piece(m, "Manche", Vector3.new(0.35, 6, 0.35), CFrame.new(-2.5, 0.8, -2.8), Color3.fromRGB(200, 150, 100))
 	Formes.piece(m, "Poils", Vector3.new(2.6, 1, 0.8), CFrame.new(-2.5, -2.2, -2.8), Color3.fromRGB(240, 200, 100), Enum.Material.Fabric)
-	Formes.boule(m, "Ventouse", 1.6, 2.5, 0.8, -3, Color3.fromRGB(240, 110, 92))
+	Formes.boule(m, "Plumeau", 1.6, 2.5, 3, -3.5, Color3.fromRGB(240, 110, 92))
 	local lampe = Instance.new("SpotLight")
 	lampe.Face, lampe.Angle, lampe.Range, lampe.Brightness = Enum.NormalId.Front, 70, C.ROBOT_VUE, 3
 	lampe.Color = ETATS.Patrouille
@@ -142,6 +143,7 @@ function Robot.changer(self: Robot, etat: string)
 	local couleur = (ETATS :: any)[etat]
 	for _, p in self.modele:GetChildren() do
 		if p:IsA("BasePart") and (p.Name == "Visiere" or p.Name == "Gyrophare") then
+			p:SetAttribute("Garder", true)
 			p.Color = couleur
 			local lampe = p:FindFirstChildOfClass("SpotLight")
 			if lampe then
