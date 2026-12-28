@@ -1927,6 +1927,13 @@ local apercu = workspace:FindFirstChild("Apercu")
 if apercu then
 	apercu:Destroy()
 end
+-- Modèles importés avec l'importateur 3D de Studio : on les range pour le client.
+for _, i in workspace:GetChildren() do
+	if string.lower(string.sub(i.Name, 1, 7)) == "modeles" then
+		i.Name = "ModelesImportes"
+		i.Parent = ReplicatedStorage
+	end
+end
 Monde.ambiance()
 task.spawn(boucle)
 Players.PlayerAdded:Connect(arriver)
@@ -3424,11 +3431,87 @@ type Patron = { piece: MeshPart, centre: Vector3, teinte: boolean }
 
 local patrons: { [string]: { Patron } } = {} -- liste vide : échec
 local enCours: { [string]: boolean } = {}
-local averti = false
+local occupe = false -- un seul maillage à la fois : Roblox limite la mémoire
+local refus = 0
 
-local function fabriquer(donnees: string, teinte: boolean): Patron
+-- Petit bandeau : avancement du chargement, puis l'erreur exacte s'il y en a une.
+local ecran = Instance.new("ScreenGui")
+ecran.Name = "ChargementModeles"
+ecran.ResetOnSpawn = false
+ecran.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+local bandeau = Instance.new("TextLabel")
+bandeau.AnchorPoint = Vector2.new(0, 1)
+bandeau.Position = UDim2.new(0, 10, 1, -10)
+bandeau.Size = UDim2.fromOffset(380, 30)
+bandeau.BackgroundColor3 = Color3.fromRGB(48, 38, 66)
+bandeau.TextColor3 = Color3.fromRGB(255, 243, 220)
+bandeau.TextWrapped = true
+bandeau.TextSize = 14
+bandeau.Font = Enum.Font.GothamMedium
+bandeau.Text = "Chargement des modèles 3D..."
+bandeau.Parent = ecran
+
+local total, faits, erreurs = #dossier:GetChildren(), 0, 0
+local premiereErreur = ""
+local function avancer(nom: string, erreur: string?)
+	faits += 1
+	if erreur then
+		erreurs += 1
+		warn(`Modèle Blender « {nom} » indisponible : {erreur}`)
+		if premiereErreur == "" then
+			premiereErreur = `{nom} : {erreur}`
+		end
+	end
+	if erreurs > 0 then
+		bandeau.Size = UDim2.fromOffset(380, 110)
+		bandeau.Text = `Modèles 3D : {faits - erreurs}/{total} chargés, {erreurs} en erreur.\n{premiereErreur}`
+	else
+		bandeau.Text = `Chargement des modèles 3D : {faits}/{total}`
+		bandeau.Visible = faits < total
+	end
+end
+
+-- Modèles importés à la main avec l'importateur 3D de Studio (voir README) : prioritaires s'ils existent.
+local importes: { [string]: MeshPart } = {}
+do
+	ReplicatedStorage:WaitForChild("Reseau")
+	local source = ReplicatedStorage:FindFirstChild("ModelesImportes")
+	if source then
+		for _, d in source:GetDescendants() do
+			if d:IsA("MeshPart") then
+				importes[d.Name] = d
+				if d.Parent and d.Parent:IsA("Model") and not importes[d.Parent.Name] then
+					importes[d.Parent.Name] = d
+				end
+			end
+		end
+	end
+end
+
+local function regler(piece: MeshPart)
+	piece.Name = "Maillage"
+	piece.Material = Enum.Material.SmoothPlastic
+	piece.Color = Color3.new(1, 1, 1)
+	piece.CanCollide, piece.CanQuery, piece.CanTouch, piece.Massless = false, false, false, true
+	piece:SetAttribute("Maillage", true)
+end
+
+local function fabriquer(nom: string, donnees: string, teinte: boolean): Patron
 	local g = Lecteur.lire(donnees)
-	local maille = AssetService:CreateEditableMesh()
+	local centre = Vector3.new(g.centre[1], g.centre[2], g.centre[3])
+	local importe = importes[if teinte then nom .. "_teinte" else nom] or importes[nom]
+	if importe then
+		local piece = importe:Clone()
+		piece:ClearAllChildren()
+		piece.Size = Vector3.new(g.demi[1], g.demi[2], g.demi[3]) * 2
+		regler(piece)
+		return { piece = piece, centre = centre, teinte = teinte }
+	end
+
+	local maille = AssetService:CreateEditableMesh() :: EditableMesh?
+	if not maille then
+		error("CreateEditableMesh a renvoyé nil (mémoire ou autorisation)")
+	end
 	local sommets, normales, couleurs = {}, {}, {}
 	for i = 1, #g.sommets, 3 do
 		table.insert(sommets, maille:AddVertex(Vector3.new(g.sommets[i], g.sommets[i + 1], g.sommets[i + 2])))
@@ -3446,18 +3529,37 @@ local function fabriquer(donnees: string, teinte: boolean): Patron
 		end
 		local a, b, c = t[i], t[i + 1], t[i + 2]
 		if a ~= b and b ~= c and a ~= c then
-			local face = maille:AddTriangle(sommets[a], sommets[b], sommets[c])
-			maille:SetFaceNormals(face, { normales[t[i + 3]], normales[t[i + 4]], normales[t[i + 5]] })
-			maille:SetFaceColors(face, { couleurs[t[i + 6]], couleurs[t[i + 7]], couleurs[t[i + 8]] })
+			local ok, erreur = pcall(function()
+				local face = maille:AddTriangle(sommets[a], sommets[b], sommets[c])
+				maille:SetFaceNormals(face, { normales[t[i + 3]], normales[t[i + 4]], normales[t[i + 5]] })
+				maille:SetFaceColors(face, { couleurs[t[i + 6]], couleurs[t[i + 7]], couleurs[t[i + 8]] })
+			end)
+			if not ok then
+				refus += 1
+				if refus == 1 then
+					warn("Triangle refusé (ignoré) :", erreur)
+				end
+			end
 		end
 	end
-	local piece = AssetService:CreateMeshPartAsync(Content.fromObject(maille), { CollisionFidelity = Enum.CollisionFidelity.Box })
-	piece.Name = "Maillage"
-	piece.Material = Enum.Material.SmoothPlastic
-	piece.Color = Color3.new(1, 1, 1)
-	piece.CanCollide, piece.CanQuery, piece.CanTouch, piece.Massless = false, false, false, true
-	piece:SetAttribute("Maillage", true)
-	return { piece = piece, centre = Vector3.new(g.centre[1], g.centre[2], g.centre[3]), teinte = teinte }
+	-- Copie de taille fixe : bien moins gourmande en mémoire que l'original modifiable.
+	local final = maille
+	local okFixe, fixe = pcall(function()
+		return AssetService:CreateEditableMeshAsync(Content.fromObject(maille), { FixedSize = true })
+	end)
+	if okFixe and fixe then
+		final = fixe
+		maille:Destroy()
+	end
+	local ok, resultat = pcall(function()
+		return AssetService:CreateMeshPartAsync(Content.fromObject(final), { CollisionFidelity = Enum.CollisionFidelity.Box })
+	end)
+	if not ok then
+		resultat = AssetService:CreateMeshPartAsync(Content.fromObject(final))
+	end
+	local piece = resultat :: MeshPart
+	regler(piece)
+	return { piece = piece, centre = centre, teinte = teinte }
 end
 
 local function patron(nom: string): { Patron }
@@ -3466,20 +3568,22 @@ local function patron(nom: string): { Patron }
 	end
 	if patrons[nom] == nil then
 		enCours[nom] = true
+		while occupe do
+			task.wait()
+		end
+		occupe = true
 		local module = dossier:WaitForChild(nom, 10)
 		local ok, resultat = pcall(function()
 			local liste = {}
 			for _, partie in (require(module :: ModuleScript) :: any) do
-				table.insert(liste, fabriquer(partie.donnees, partie.teinte))
+				table.insert(liste, fabriquer(nom, partie.donnees, partie.teinte))
 			end
 			return liste
 		end)
 		patrons[nom] = if ok then resultat :: any else {}
 		enCours[nom] = nil
-		if not ok and not averti then
-			averti = true
-			warn("Modèles Blender indisponibles, affichage simplifié (jeu publié : active « Allow Mesh / Image APIs » dans Game Settings > Security) :", resultat)
-		end
+		occupe = false
+		avancer(nom, if ok then nil else tostring(resultat))
 	end
 	return patrons[nom]
 end

@@ -745,6 +745,13 @@ local apercu = workspace:FindFirstChild("Apercu")
 if apercu then
 	apercu:Destroy()
 end
+-- Modèles importés avec l'importateur 3D de Studio : on les range pour le client.
+for _, i in workspace:GetChildren() do
+	if string.lower(string.sub(i.Name, 1, 7)) == "modeles" then
+		i.Name = "ModelesImportes"
+		i.Parent = ReplicatedStorage
+	end
+end
 Monde.ambiance()
 task.spawn(boucle)
 Players.PlayerAdded:Connect(arriver)

@@ -42,6 +42,12 @@ Des boutons tactiles apparaissent sur mobile.
 (`pip install bpy`, puis `python3 blender/modeles.py sortie`), qui écrit aussi `src/modeles`,
 les données lues par le jeu. Une retouche faite à la main dans le `.blend` n'est pas reprise automatiquement.
 
+### Si les modèles n'apparaissent pas en jeu
+
+Un bandeau en bas à gauche indique l'erreur exacte. Pour contourner la création de maillages par script :
+dans Studio, importer `blender/modeles.glb` avec l'importateur 3D (**Import 3D**), garder le nom `modeles`
+et laisser le résultat dans Workspace. Le jeu l'utilise alors en priorité et le retire de la carte au lancement.
+
 ## Reconstruire et tester
 
 Avec [Rojo](https://rojo.space) et [Lune](https://github.com/lune-org/lune) :
