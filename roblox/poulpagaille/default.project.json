@@ -1,0 +1,29 @@
+{
+  "name": "Poulpagaille",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$properties": { "StreamingEnabled": false, "FallenPartsDestroyHeight": -80 }
+    },
+    "Players": {
+      "$properties": { "CharacterAutoLoads": false }
+    },
+    "ReplicatedStorage": {
+      "Commun": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "Jeu": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "$properties": {
+        "EnableMouseLockOption": false,
+        "LoadCharacterAppearance": false,
+        "CameraMaxZoomDistance": 30
+      },
+      "StarterPlayerScripts": { "Client": { "$path": "src/client/Client.client.luau" } },
+      "StarterCharacterScripts": {
+        "Animate": { "$path": "src/character/Animate.client.luau" }
+      }
+    }
+  }
+}

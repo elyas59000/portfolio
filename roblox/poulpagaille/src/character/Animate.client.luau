@@ -1,0 +1,2 @@
+-- Volontairement vide : remplace le script d'animation par défaut de Roblox.
+-- Les tentacules sont animés dans Client.client.luau.

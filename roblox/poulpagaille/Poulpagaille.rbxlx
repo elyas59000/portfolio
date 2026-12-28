@@ -1,0 +1,2376 @@
+<roblox version="4">
+  <Item class="Players" referent="0">
+    <Properties>
+      <string name="Name">Players</string>
+      <bool name="CharacterAutoLoads">false</bool>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="1">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="2">
+      <Properties>
+        <string name="Name">Commun</string>
+      </Properties>
+      <Item class="ModuleScript" referent="3">
+        <Properties>
+          <string name="Name">Config</string>
+          <string name="Source"><![CDATA[--!strict
+-- Tous les réglages du jeu sont ici.
+local Config = {
+	DUREE_MANCHE = 600, -- secondes
+	PAUSE_ENTRE_MANCHES = 12,
+	MISSIONS_PAR_MANCHE = 6,
+	BONUS_VICTOIRE = 50,
+
+	VITESSE = 16,
+	VITESSE_SPRINT = 24,
+	SAUT = 50,
+
+	ENCRE_RECHARGE = 3,
+	ENCRE_PORTEE = 70,
+	CAMOUFLAGE_DUREE = 6,
+	CAMOUFLAGE_RECHARGE = 10,
+
+	RAYON_REPAIRE = 14,
+	TORTILLEMENTS = 25, -- pressions nécessaires pour sortir seul du bocal
+
+	ROBOT_PATROUILLE = 10,
+	ROBOT_POURSUITE = 20,
+	ROBOT_VUE = 50,
+	ROBOT_ANGLE = 60, -- demi-angle du champ de vision, en degrés
+	ROBOT_OUIE = 24, -- distance à laquelle il entend un poulpe qui sprinte
+	ROBOT_CAPTURE = 5,
+	ROBOT_ETOURDI = 4,
+
+	Y_EAU = -2,
+}
+
+export type Teinte = { id: string, nom: string, couleur: Color3, prix: number }
+
+local teintes: { Teinte } = {
+	{ id = "corail", nom = "Corail", couleur = Color3.fromRGB(255, 111, 97), prix = 0 },
+	{ id = "lagon", nom = "Lagon", couleur = Color3.fromRGB(38, 180, 178), prix = 40 },
+	{ id = "citron", nom = "Citron", couleur = Color3.fromRGB(247, 208, 70), prix = 80 },
+	{ id = "prune", nom = "Prune", couleur = Color3.fromRGB(134, 84, 168), prix = 120 },
+	{ id = "menthe", nom = "Menthe", couleur = Color3.fromRGB(143, 219, 168), prix = 180 },
+	{ id = "nacre", nom = "Nacre", couleur = Color3.fromRGB(240, 226, 232), prix = 300 },
+}
+
+export type Objet = { nom: string, valeur: number, poids: number }
+
+-- poids : multiplicateur de vitesse du porteur
+local objets: { [string]: Objet } = {
+	cornet = { nom = "Cornet de glace", valeur = 5, poids = 1 },
+	sardines = { nom = "Boîte de sardines", valeur = 6, poids = 1 },
+	bouee = { nom = "Bouée", valeur = 8, poids = 0.9 },
+	couronne = { nom = "Couronne de la Reine des Marées", valeur = 40, poids = 0.9 },
+	ampoule = { nom = "Ampoule du phare", valeur = 40, poids = 0.75 },
+	gramophone = { nom = "Gramophone", valeur = 30, poids = 0.6 },
+}
+
+return table.freeze({
+	Reglages = table.freeze(Config),
+	Teintes = teintes,
+	Objets = objets,
+})
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="4">
+        <Properties>
+          <string name="Name">Missions</string>
+          <string name="Source"><![CDATA[--!strict
+-- Liste des bêtises et suivi de leur avancement (aucune dépendance au moteur).
+export type Mission = {
+	evenement: string,
+	texte: string,
+	indice: string,
+	but: number,
+	fait: number,
+}
+
+local Missions = {}
+
+Missions.CATALOGUE = {
+	{ evenement = "depot:cornet", texte = "Rapporter des cornets de glace", indice = "Glacier, au nord de la place", but = 3 },
+	{ evenement = "depot:sardines", texte = "Rapporter des boîtes de sardines", indice = "Poissonnerie, au nord-est", but = 4 },
+	{ evenement = "depot:bouee", texte = "Rapporter des bouées", indice = "Sur la plage et la jetée", but = 2 },
+	{ evenement = "depot:couronne", texte = "Dérober la couronne", indice = "Musée : le levier ouvre la réserve 15 s", but = 1 },
+	{ evenement = "depot:ampoule", texte = "Éteindre le phare pour de bon", indice = "L'ampoule est tout en haut", but = 1 },
+	{ evenement = "depot:gramophone", texte = "Confisquer la musique", indice = "Kiosque à musique. C'est lourd !", but = 1 },
+	{ evenement = "encre:transat", texte = "Encrer des transats", indice = "Sur la plage", but = 5 },
+	{ evenement = "encre:affiche", texte = "Barbouiller les affiches du maire", indice = "Panneaux autour de la place", but = 3 },
+	{ evenement = "encre:robot", texte = "Encrer Astik, le robot nettoyeur", indice = "Il n'aime pas ça", but = 3 },
+	{ evenement = "cloche", texte = "Sonner la cloche du port", indice = "Près de la jetée. Très bruyant !", but = 1 },
+	{ evenement = "frites", texte = "Engloutir des barquettes de frites", indice = "Tables du café", but = 6 },
+	{ evenement = "chateau", texte = "Écrabouiller des châteaux de sable", indice = "Sur la plage", but = 4 },
+	{ evenement = "artifice", texte = "Lancer le feu d'artifice en avance", indice = "Au bout de la jetée", but = 1 },
+}
+
+-- aleatoire(n) renvoie un entier entre 1 et n
+function Missions.tirer(nombre: number, aleatoire: (number) -> number): { Mission }
+	local pioche = table.clone(Missions.CATALOGUE)
+	local liste: { Mission } = {}
+	for _ = 1, math.min(nombre, #pioche) do
+		local modele = table.remove(pioche, aleatoire(#pioche)) :: any
+		table.insert(liste, {
+			evenement = modele.evenement,
+			texte = modele.texte,
+			indice = modele.indice,
+			but = modele.but,
+			fait = 0,
+		})
+	end
+	return liste
+end
+
+-- Renvoie la mission si l'événement l'a fait avancer, sinon nil.
+function Missions.avancer(liste: { Mission }, evenement: string): Mission?
+	for _, mission in liste do
+		if mission.evenement == evenement and mission.fait < mission.but then
+			mission.fait += 1
+			return mission
+		end
+	end
+	return nil
+end
+
+function Missions.toutesFinies(liste: { Mission }): boolean
+	for _, mission in liste do
+		if mission.fait < mission.but then
+			return false
+		end
+	end
+	return true
+end
+
+return Missions
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="5">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="6">
+      <Properties>
+        <string name="Name">Jeu</string>
+      </Properties>
+      <Item class="ModuleScript" referent="7">
+        <Properties>
+          <string name="Name">Formes</string>
+          <string name="Source"><![CDATA[--!strict
+-- Petites fonctions pour fabriquer des pièces.
+local Formes = {}
+
+function Formes.piece(parent: Instance, nom: string, taille: Vector3, cf: CFrame, couleur: Color3, materiau: Enum.Material?): Part
+	local p = Instance.new("Part")
+	p.Name = nom
+	p.Size = taille
+	p.CFrame = cf
+	p.Color = couleur
+	p.Material = materiau or Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Anchored = true
+	p.Parent = parent
+	return p
+end
+
+-- Bloc posé : y est la hauteur du dessous.
+function Formes.bloc(parent: Instance, nom: string, sx: number, sy: number, sz: number, x: number, y: number, z: number, couleur: Color3, materiau: Enum.Material?): Part
+	return Formes.piece(parent, nom, Vector3.new(sx, sy, sz), CFrame.new(x, y + sy / 2, z), couleur, materiau)
+end
+
+-- Cylindre vertical posé.
+function Formes.cylindre(parent: Instance, nom: string, diametre: number, hauteur: number, x: number, y: number, z: number, couleur: Color3, materiau: Enum.Material?): Part
+	local p = Formes.piece(parent, nom, Vector3.new(hauteur, diametre, diametre), CFrame.new(x, y + hauteur / 2, z) * CFrame.Angles(0, 0, math.pi / 2), couleur, materiau)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+function Formes.boule(parent: Instance, nom: string, diametre: number, x: number, y: number, z: number, couleur: Color3, materiau: Enum.Material?): Part
+	local p = Formes.piece(parent, nom, Vector3.one * diametre, CFrame.new(x, y, z), couleur, materiau)
+	p.Shape = Enum.PartType.Ball
+	return p
+end
+
+-- Ellipsoïde (bloc arrondi par un maillage sphérique).
+function Formes.ovale(parent: Instance, nom: string, taille: Vector3, cf: CFrame, couleur: Color3): Part
+	local p = Formes.piece(parent, nom, taille, cf, couleur)
+	local maille = Instance.new("SpecialMesh")
+	maille.MeshType = Enum.MeshType.Sphere
+	maille.Parent = p
+	return p
+end
+
+function Formes.souder(a: BasePart, b: BasePart)
+	local s = Instance.new("WeldConstraint")
+	s.Part0 = a
+	s.Part1 = b
+	s.Parent = b
+end
+
+function Formes.invite(parent: Instance, action: string, texte: string, objet: string, duree: number?): ProximityPrompt
+	local i = Instance.new("ProximityPrompt")
+	i.ActionText = texte
+	i.ObjectText = objet
+	i.HoldDuration = duree or 0
+	i.MaxActivationDistance = 10
+	i.RequiresLineOfSight = false
+	i:SetAttribute("Action", action)
+	i.Parent = parent
+	return i
+end
+
+function Formes.panneau(piece: BasePart, face: Enum.NormalId, texte: string, couleur: Color3): TextLabel
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = face
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 40
+	gui.Parent = piece
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = texte
+	label.TextColor3 = couleur
+	label.TextScaled = true
+	label.Font = Enum.Font.FredokaOne
+	label.Parent = gui
+	return label
+end
+
+return Formes
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="Script" referent="8">
+        <Properties>
+          <string name="Name">Main</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[--!strict
+-- Chef d'orchestre : manches, joueurs, chapardage, encre, bocal, boutique.
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPlayer = game:GetService("StarterPlayer")
+local TweenService = game:GetService("TweenService")
+
+local Commun = ReplicatedStorage:WaitForChild("Commun")
+local Config = require(Commun.Config)
+local Missions = require(Commun.Missions)
+local Formes = require(script.Parent.Formes)
+local Monde = require(script.Parent.Monde)
+local Poulpe = require(script.Parent.Poulpe)
+local Robot = require(script.Parent.Robot)
+local C = Config.Reglages
+
+type Profil = {
+	perles: number,
+	possede: { [string]: boolean },
+	teinte: string,
+	charge: boolean, -- false : sauvegarde illisible, on n'écrit rien
+	porte: Model?,
+	sprint: boolean,
+	camoufleJusqua: number,
+	camouflagePret: number,
+	encrePrete: number,
+	enBocal: boolean,
+	tortille: number,
+	tortilleLe: number,
+}
+
+local ENCRE = Color3.fromRGB(48, 38, 66)
+
+-- ---------------------------------------------------------------- communication
+
+local reseau = Instance.new("Folder")
+reseau.Name = "Reseau"
+local function distant(nom: string): RemoteEvent
+	local r = Instance.new("RemoteEvent")
+	r.Name = nom
+	r.Parent = reseau
+	return r
+end
+local rEtat, rAnnonce, rEffet = distant("Etat"), distant("Annonce"), distant("Effet")
+local rEncre, rCamouflage, rPoser = distant("Encre"), distant("Camouflage"), distant("Poser")
+local rSprint, rTortiller, rBoutique = distant("Sprint"), distant("Tortiller"), distant("Boutique")
+reseau.Parent = ReplicatedStorage
+
+-- ---------------------------------------------------------------- état
+
+local modelePoulpe = Poulpe.fabriquer(Config.Teintes[1].couleur)
+modelePoulpe.Parent = StarterPlayer
+
+local profils: { [Player]: Profil } = {}
+local monde: Monde.Monde
+local robot: Robot.Robot
+local missions: { Missions.Mission } = {}
+local phase = "Attente"
+local finA = 0
+local missionsReussies = false
+
+local function heure(): number
+	return workspace:GetServerTimeNow()
+end
+
+local function envoyerEtat(joueur: Player?)
+	local etat = { phase = phase, finA = finA, missions = missions, reussi = missionsReussies }
+	if joueur then
+		rEtat:FireClient(joueur, etat)
+	else
+		rEtat:FireAllClients(etat)
+	end
+end
+
+local function racineDe(joueur: Player): BasePart?
+	local perso = joueur.Character
+	local racine = perso and perso:FindFirstChild("HumanoidRootPart")
+	return if racine and racine:IsA("BasePart") then racine else nil
+end
+
+local function teinteDe(id: string): Config.Teinte
+	for _, t in Config.Teintes do
+		if t.id == id then
+			return t
+		end
+	end
+	return Config.Teintes[1]
+end
+
+local function estCamoufle(profil: Profil): boolean
+	return heure() < profil.camoufleJusqua
+end
+
+local function actualiser(joueur: Player)
+	local profil = profils[joueur]
+	if not profil then
+		return
+	end
+	local camoufle = estCamoufle(profil)
+	local possede = {}
+	for id in profil.possede do
+		table.insert(possede, id)
+	end
+	joueur:SetAttribute("Perles", profil.perles)
+	joueur:SetAttribute("Teinte", profil.teinte)
+	joueur:SetAttribute("Possede", table.concat(possede, ","))
+	joueur:SetAttribute("EnBocal", profil.enBocal)
+	joueur:SetAttribute("Tortille", profil.tortille / C.TORTILLEMENTS)
+	joueur:SetAttribute("Camoufle", camoufle)
+	joueur:SetAttribute("CamouflagePret", profil.camouflagePret)
+	joueur:SetAttribute("EncrePrete", profil.encrePrete)
+
+	local genre = profil.porte and profil.porte:GetAttribute("Objet")
+	local objet = if genre then Config.Objets[genre :: string] else nil
+	joueur:SetAttribute("Porte", if objet then objet.nom else nil)
+
+	local perso = joueur.Character
+	local humanoide = perso and perso:FindFirstChildOfClass("Humanoid")
+	if perso and humanoide then
+		local vitesse = if camoufle then 5 elseif profil.sprint then C.VITESSE_SPRINT else C.VITESSE
+		humanoide.WalkSpeed = vitesse * (if objet then objet.poids else 1)
+		humanoide.JumpPower = C.SAUT
+		Poulpe.habiller(perso, teinteDe(profil.teinte).couleur, camoufle)
+	end
+end
+
+local function gagner(joueur: Player, perles: number)
+	local profil = profils[joueur]
+	if profil then
+		profil.perles += perles
+		actualiser(joueur)
+	end
+end
+
+-- ---------------------------------------------------------------- missions
+
+local function evenement(nom: string)
+	if phase ~= "Jeu" then
+		return
+	end
+	local mission = Missions.avancer(missions, nom)
+	if mission then
+		envoyerEtat()
+		if mission.fait == mission.but then
+			rAnnonce:FireAllClients("Bêtise accomplie : " .. mission.texte, "succes")
+			for joueur in profils do
+				gagner(joueur, 10)
+			end
+		end
+	end
+end
+
+-- ---------------------------------------------------------------- chapardage
+
+local function figer(modele: Model, ancre: boolean)
+	for _, p in modele:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.Anchored = ancre
+		elseif p:IsA("ProximityPrompt") then
+			p.Enabled = ancre
+		end
+	end
+end
+
+local function poser(joueur: Player)
+	local profil = profils[joueur]
+	local objet = profil and profil.porte
+	if not objet then
+		return
+	end
+	profil.porte = nil
+	if objet.Parent and objet.PrimaryPart then
+		local lien = objet.PrimaryPart:FindFirstChild("Lien")
+		if lien then
+			lien:Destroy()
+		end
+		figer(objet, true)
+		local racine = racineDe(joueur)
+		local depart = if racine then (racine.CFrame * CFrame.new(0, 1, -2.5)).Position else objet.PrimaryPart.Position
+		local exclus: { Instance } = { objet }
+		for autre in profils do
+			if autre.Character then
+				table.insert(exclus, autre.Character)
+			end
+		end
+		if robot then
+			table.insert(exclus, robot.modele)
+		end
+		local params = RaycastParams.new()
+		params.FilterDescendantsInstances = exclus
+		params.IgnoreWater = true
+		local sol = workspace:Raycast(depart, Vector3.new(0, -100, 0), params)
+		local y = if sol then sol.Position.Y else 0
+		local pivot = objet.PrimaryPart
+		local demi = if pivot:IsA("Part") and pivot.Shape == Enum.PartType.Cylinder then pivot.Size.X / 2 else pivot.Size.Y / 2
+		local rotation = objet:GetAttribute("Rotation") :: CFrame
+		objet:PivotTo(CFrame.new(depart.X, y + demi, depart.Z) * rotation)
+	end
+	actualiser(joueur)
+end
+
+local function prendre(joueur: Player, objet: Model)
+	local profil, racine, base = profils[joueur], racineDe(joueur), objet.PrimaryPart
+	if not profil or not racine or not base or profil.enBocal or objet:GetAttribute("Pris") then
+		return
+	end
+	if profil.porte then
+		poser(joueur)
+	end
+	objet:SetAttribute("Pris", true)
+	if not objet:GetAttribute("Rotation") then
+		objet:SetAttribute("Rotation", base.CFrame.Rotation)
+	end
+	objet:PivotTo(racine.CFrame * CFrame.new(0, 3.6, 0.2) * (objet:GetAttribute("Rotation") :: CFrame))
+	local lien = Instance.new("WeldConstraint")
+	lien.Name = "Lien"
+	lien.Part0, lien.Part1 = racine, base
+	lien.Parent = base
+	figer(objet, false)
+	profil.porte = objet
+	objet:SetAttribute("Pris", nil)
+	profil.camoufleJusqua = 0
+	rEffet:FireAllClients("Prise", racine.Position)
+	actualiser(joueur)
+end
+
+local function deposer(joueur: Player, profil: Profil)
+	local objet = profil.porte
+	if not objet then
+		return
+	end
+	local genre = objet:GetAttribute("Objet") :: string
+	local infos = Config.Objets[genre]
+	profil.porte = nil
+	objet:Destroy()
+	gagner(joueur, infos.valeur)
+	rAnnonce:FireAllClients(`{joueur.DisplayName} rapporte : {infos.nom} (+{infos.valeur} perles)`, "info")
+	rEffet:FireAllClients("Depot", monde.repaire)
+	evenement("depot:" .. genre)
+end
+
+-- ---------------------------------------------------------------- bocal
+
+local function compterPrisonniers(): number
+	local n = 0
+	for _, profil in profils do
+		if profil.enBocal then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function actualiserBocal()
+	local invite = monde.modele:FindFirstChild("InviteBocal", true)
+	if invite and invite:IsA("ProximityPrompt") then
+		invite.Enabled = compterPrisonniers() > 0
+	end
+end
+
+local function teleporter(joueur: Player, cf: CFrame)
+	local perso = joueur.Character
+	local racine = racineDe(joueur)
+	if perso and racine then
+		racine.AssemblyLinearVelocity = Vector3.zero
+		perso:PivotTo(cf)
+	end
+end
+
+local function capturer(joueur: Player)
+	local profil = profils[joueur]
+	if not profil or profil.enBocal then
+		return
+	end
+	poser(joueur)
+	profil.enBocal = true
+	profil.tortille = 0
+	profil.camoufleJusqua = 0
+	teleporter(joueur, monde.bocal)
+	actualiserBocal()
+	actualiser(joueur)
+	rAnnonce:FireAllClients(`Astik a mis {joueur.DisplayName} en bocal !`, "danger")
+end
+
+local function liberer(joueur: Player)
+	local profil = profils[joueur]
+	if profil and profil.enBocal then
+		profil.enBocal = false
+		teleporter(joueur, monde.sortieBocal)
+		actualiserBocal()
+		actualiser(joueur)
+		rAnnonce:FireAllClients(joueur.DisplayName .. " s'est fait la belle !", "succes")
+	end
+end
+
+-- ---------------------------------------------------------------- interactions du décor
+
+local actions: { [string]: (Player, ProximityPrompt) -> () } = {
+	Prendre = function(joueur, invite)
+		local objet = invite:FindFirstAncestorWhichIsA("Model")
+		if objet and objet:GetAttribute("Objet") then
+			prendre(joueur, objet)
+		end
+	end,
+	Frites = function(joueur, invite)
+		local barquette = invite:FindFirstAncestorWhichIsA("Model")
+		if barquette then
+			barquette:Destroy()
+			gagner(joueur, 1)
+			evenement("frites")
+		end
+	end,
+	Chateau = function(joueur, invite)
+		local chateau = invite:FindFirstAncestorWhichIsA("Model")
+		if chateau then
+			rEffet:FireAllClients("Sable", chateau:GetPivot().Position)
+			chateau:Destroy()
+			gagner(joueur, 2)
+			evenement("chateau")
+		end
+	end,
+	Cloche = function(_, invite)
+		invite.Enabled = false
+		local ou = (invite.Parent :: BasePart).Position
+		rEffet:FireAllClients("Cloche", ou)
+		robot:entendre(Vector3.new(ou.X, 3, ou.Z))
+		evenement("cloche")
+		task.delay(5, function()
+			invite.Enabled = true
+		end)
+	end,
+	Levier = function()
+		local porte = monde.porteReserve
+		if porte:GetAttribute("Ouverte") then
+			return
+		end
+		porte:SetAttribute("Ouverte", true)
+		local ferme = porte.CFrame
+		local glisse = TweenInfo.new(0.8, Enum.EasingStyle.Quad)
+		TweenService:Create(porte, glisse, { CFrame = ferme * CFrame.new(0, 7.8, 0) }):Play()
+		rAnnonce:FireAllClients("La réserve du musée est ouverte pour 15 secondes !", "info")
+		task.delay(15, function()
+			if porte.Parent then
+				TweenService:Create(porte, glisse, { CFrame = ferme }):Play()
+				task.wait(1)
+				porte:SetAttribute("Ouverte", nil)
+			end
+		end)
+	end,
+	Artifice = function(joueur, invite)
+		invite.Enabled = false
+		local ou = (invite.Parent :: BasePart).Position
+		rAnnonce:FireAllClients(joueur.DisplayName .. " a lancé le feu d'artifice !", "info")
+		evenement("artifice")
+		for i = 1, 8 do
+			task.delay(i * 0.6, function()
+				rEffet:FireAllClients("Artifice", ou + Vector3.new(math.random(-25, 25), math.random(45, 70), math.random(-20, 20)))
+			end)
+		end
+	end,
+	Liberer = function(joueur)
+		local profil = profils[joueur]
+		if profil and not profil.enBocal then
+			for prisonnier, autre in profils do
+				if autre.enBocal then
+					liberer(prisonnier)
+					gagner(joueur, 5)
+				end
+			end
+		end
+	end,
+}
+
+local function brancher(modele: Model)
+	for _, d in modele:GetDescendants() do
+		if d:IsA("ProximityPrompt") then
+			local action = actions[d:GetAttribute("Action") :: string]
+			d.Triggered:Connect(function(joueur)
+				local profil = profils[joueur]
+				if d.Enabled and profil and not profil.enBocal and phase == "Jeu" then
+					action(joueur, d)
+				end
+			end)
+		end
+	end
+end
+
+-- ---------------------------------------------------------------- pouvoirs
+
+local function tacher(cible: Instance)
+	for _, p in cible:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.Color = ENCRE
+		elseif p:IsA("TextLabel") then
+			p.Text = "SPLOTCH"
+			p.TextColor3 = Color3.fromRGB(143, 219, 168)
+		end
+	end
+end
+
+rEncre.OnServerEvent:Connect(function(joueur: Player, vise: unknown)
+	local profil, racine = profils[joueur], racineDe(joueur)
+	if typeof(vise) ~= "Vector3" or not (vise.Magnitude < 1e5) then -- refuse aussi NaN
+		return
+	end
+	if not profil or not racine or profil.enBocal or phase ~= "Jeu" or heure() < profil.encrePrete then
+		return
+	end
+	local depart = racine.Position + Vector3.new(0, 1, 0)
+	local ecart = vise - depart
+	if ecart.Magnitude < 0.5 then
+		return
+	end
+	profil.encrePrete = heure() + C.ENCRE_RECHARGE
+	profil.camoufleJusqua = 0
+	actualiser(joueur)
+
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { joueur.Character :: any }
+	params.IgnoreWater = true
+	-- Sphère : tir un peu généreux, agréable au doigt et à la manette.
+	local touche = workspace:Spherecast(depart, 0.8, ecart.Unit * C.ENCRE_PORTEE, params)
+	local arrivee = if touche then touche.Position else depart + ecart.Unit * C.ENCRE_PORTEE
+	local duree = (arrivee - depart).Magnitude / 110
+
+	local goutte = Formes.boule(workspace, "Encre", 1.3, depart.X, depart.Y, depart.Z, ENCRE)
+	goutte.CanCollide, goutte.CanQuery = false, false
+	TweenService:Create(goutte, TweenInfo.new(duree, Enum.EasingStyle.Linear), { Position = arrivee }):Play()
+	task.delay(duree, function()
+		goutte:Destroy()
+		rEffet:FireAllClients("Splotch", arrivee)
+		if not touche then
+			return
+		end
+		local cible: Instance? = touche.Instance
+		while cible and cible ~= workspace do
+			if robot and cible == robot.modele then
+				if robot.etat ~= "Etourdi" then
+					robot:etourdir()
+					gagner(joueur, 3)
+					evenement("encre:robot")
+				end
+				return
+			end
+			local genre = cible:GetAttribute("Encrable")
+			if genre then
+				cible:SetAttribute("Encrable", nil)
+				tacher(cible)
+				gagner(joueur, 2)
+				evenement("encre:" .. genre :: string)
+				return
+			end
+			cible = cible.Parent
+		end
+	end)
+end)
+
+rCamouflage.OnServerEvent:Connect(function(joueur: Player)
+	local profil = profils[joueur]
+	if not profil or profil.enBocal or phase ~= "Jeu" then
+		return
+	end
+	local t = heure()
+	if t < profil.camoufleJusqua then
+		profil.camoufleJusqua = 0
+	elseif t >= profil.camouflagePret then
+		poser(joueur)
+		profil.camoufleJusqua = t + C.CAMOUFLAGE_DUREE
+		profil.camouflagePret = t + C.CAMOUFLAGE_DUREE + C.CAMOUFLAGE_RECHARGE
+	end
+	actualiser(joueur)
+end)
+
+rPoser.OnServerEvent:Connect(poser)
+
+rSprint.OnServerEvent:Connect(function(joueur: Player, actif: unknown)
+	local profil = profils[joueur]
+	if profil then
+		profil.sprint = actif == true
+		actualiser(joueur)
+	end
+end)
+
+rTortiller.OnServerEvent:Connect(function(joueur: Player)
+	local profil = profils[joueur]
+	local t = os.clock()
+	if profil and profil.enBocal and t - profil.tortilleLe > 0.08 then
+		profil.tortilleLe = t
+		profil.tortille += 1
+		joueur:SetAttribute("Tortille", profil.tortille / C.TORTILLEMENTS)
+		if profil.tortille >= C.TORTILLEMENTS then
+			liberer(joueur)
+		end
+	end
+end)
+
+rBoutique.OnServerEvent:Connect(function(joueur: Player, id: unknown)
+	local profil = profils[joueur]
+	if not profil or type(id) ~= "string" then
+		return
+	end
+	local teinte = teinteDe(id)
+	if teinte.id ~= id then
+		return
+	end
+	if not profil.possede[id] then
+		if profil.perles < teinte.prix then
+			rAnnonce:FireClient(joueur, "Pas assez de perles !", "danger")
+			return
+		end
+		profil.perles -= teinte.prix
+		profil.possede[id] = true
+	end
+	profil.teinte = id
+	actualiser(joueur)
+end)
+
+-- ---------------------------------------------------------------- sauvegarde
+
+local magasin: DataStore? = nil
+do
+	local ok, resultat = pcall(function()
+		return DataStoreService:GetDataStore("Poulpagaille_v1")
+	end)
+	if ok then
+		magasin = resultat
+	else
+		warn("Sauvegarde désactivée (publie le jeu et active l'accès aux API dans Studio) :", resultat)
+	end
+end
+
+local function charger(joueur: Player): Profil
+	local profil: Profil = {
+		perles = 0,
+		possede = { [Config.Teintes[1].id] = true },
+		teinte = Config.Teintes[1].id,
+		charge = false,
+		porte = nil,
+		sprint = false,
+		camoufleJusqua = 0,
+		camouflagePret = 0,
+		encrePrete = 0,
+		enBocal = false,
+		tortille = 0,
+		tortilleLe = 0,
+	}
+	if magasin then
+		local store = magasin
+		local ok, donnees = pcall(function()
+			return store:GetAsync("joueur_" .. joueur.UserId)
+		end)
+		profil.charge = ok
+		if ok and type(donnees) == "table" then
+			profil.perles = tonumber(donnees.perles) or 0
+			profil.teinte = donnees.teinte or profil.teinte
+			for _, id in donnees.possede or {} do
+				profil.possede[id] = true
+			end
+		elseif not ok then
+			warn("Chargement impossible :", donnees)
+		end
+	end
+	return profil
+end
+
+local function sauvegarder(joueur: Player, profil: Profil)
+	if not magasin or not profil.charge then
+		return
+	end
+	local store = magasin
+	local possede = {}
+	for id in profil.possede do
+		table.insert(possede, id)
+	end
+	local ok, erreur = pcall(function()
+		store:SetAsync("joueur_" .. joueur.UserId, { perles = profil.perles, teinte = profil.teinte, possede = possede })
+	end)
+	if not ok then
+		warn("Sauvegarde impossible :", erreur)
+	end
+end
+
+-- ---------------------------------------------------------------- joueurs
+
+local prochaineApparition = 0
+local function placer(joueur: Player)
+	prochaineApparition = prochaineApparition % #monde.apparitions + 1
+	teleporter(joueur, monde.apparitions[prochaineApparition])
+end
+
+local function apparaitre(joueur: Player)
+	if joueur.Parent ~= Players then
+		return
+	end
+	joueur:LoadCharacter()
+	local perso = joueur.Character
+	local humanoide = perso and perso:FindFirstChildOfClass("Humanoid")
+	if not perso or not humanoide then
+		return
+	end
+	local profil = profils[joueur]
+	if profil and profil.enBocal then
+		teleporter(joueur, monde.bocal)
+	else
+		placer(joueur)
+	end
+	actualiser(joueur)
+	humanoide.Died:Once(function()
+		poser(joueur)
+		task.wait(3)
+		if joueur.Character == perso then
+			apparaitre(joueur)
+		end
+	end)
+end
+
+local function arriver(joueur: Player)
+	if profils[joueur] then
+		return
+	end
+	local profil = charger(joueur)
+	if joueur.Parent ~= Players or profils[joueur] then
+		return
+	end
+	profils[joueur] = profil
+	apparaitre(joueur)
+	envoyerEtat(joueur)
+end
+
+Players.PlayerRemoving:Connect(function(joueur)
+	local profil = profils[joueur]
+	if profil then
+		poser(joueur)
+		profils[joueur] = nil
+		actualiserBocal()
+		sauvegarder(joueur, profil)
+	end
+end)
+
+game:BindToClose(function()
+	local restants = 0
+	for joueur, profil in profils do
+		restants += 1
+		task.spawn(function()
+			sauvegarder(joueur, profil)
+			restants -= 1
+		end)
+	end
+	local limite = os.clock() + 20
+	while restants > 0 and os.clock() < limite do
+		task.wait(0.1)
+	end
+end)
+
+-- ---------------------------------------------------------------- manches
+
+local function preparerManche()
+	for joueur, profil in profils do
+		profil.porte = nil
+		profil.enBocal = false
+		profil.camoufleJusqua = 0
+	end
+	if monde then
+		-- Les objets portés sont soudés aux joueurs mais restent rangés dans le monde.
+		monde.modele:Destroy()
+		robot:detruire()
+	end
+	monde = Monde.construire()
+	monde.modele.Parent = workspace
+	brancher(monde.modele)
+	robot = Robot.nouveau(monde.robot, monde.patrouille, monde.repaire)
+
+	missions = Missions.tirer(C.MISSIONS_PAR_MANCHE, function(n)
+		return math.random(1, n)
+	end)
+	missionsReussies = false
+	finA = heure() + C.DUREE_MANCHE
+	phase = "Jeu"
+	for joueur in profils do
+		placer(joueur)
+		actualiser(joueur)
+	end
+	envoyerEtat()
+end
+
+local function tic(camoufles: { [Player]: boolean })
+	local cibles: { Robot.Cible } = {}
+	for joueur, profil in profils do
+		local racine = racineDe(joueur)
+		local camoufle = estCamoufle(profil)
+		if camoufles[joueur] ~= camoufle then
+			camoufles[joueur] = camoufle
+			actualiser(joueur) -- fin du camouflage
+		end
+		if racine and not profil.enBocal then
+			local ecart = racine.Position - monde.repaire
+			if profil.porte and Vector3.new(ecart.X, 0, ecart.Z).Magnitude < C.RAYON_REPAIRE - 3 then
+				deposer(joueur, profil)
+			end
+			table.insert(cibles, {
+				cle = joueur,
+				racine = racine,
+				bruyant = profil.sprint and racine.AssemblyLinearVelocity.Magnitude > 18,
+				camoufle = camoufle,
+			})
+		end
+	end
+	local attrape = robot:penser(cibles)
+	if attrape then
+		capturer(attrape.cle)
+	end
+end
+
+local function boucle()
+	while true do
+		preparerManche()
+		local camoufles: { [Player]: boolean } = {}
+		while heure() < finA and not Missions.toutesFinies(missions) do
+			local ok, erreur = pcall(tic :: any, camoufles)
+			if not ok then
+				warn("Erreur de jeu :", erreur)
+			end
+			task.wait(0.15)
+		end
+		missionsReussies = Missions.toutesFinies(missions)
+		phase = "Fin"
+		finA = heure() + C.PAUSE_ENTRE_MANCHES
+		robot.humanoide:MoveTo(robot.racine.Position)
+		for joueur, profil in profils do
+			if missionsReussies then
+				gagner(joueur, C.BONUS_VICTOIRE)
+			end
+			task.spawn(sauvegarder, joueur, profil)
+		end
+		envoyerEtat()
+		task.wait(C.PAUSE_ENTRE_MANCHES)
+	end
+end
+
+Monde.ambiance()
+task.spawn(boucle)
+Players.PlayerAdded:Connect(arriver)
+for _, joueur in Players:GetPlayers() do
+	task.spawn(arriver, joueur)
+end
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="9">
+        <Properties>
+          <string name="Name">Monde</string>
+          <string name="Source"><![CDATA[--!strict
+-- Construit la station balnéaire de Port-Ventouse. Nord = -Z, mer = +Z.
+local Formes = require(script.Parent.Formes)
+local piece, bloc, cylindre, boule = Formes.piece, Formes.bloc, Formes.cylindre, Formes.boule
+
+export type Monde = {
+	modele: Model,
+	apparitions: { CFrame },
+	repaire: Vector3,
+	bocal: CFrame,
+	sortieBocal: CFrame,
+	robot: CFrame,
+	patrouille: { Vector3 },
+	porteReserve: BasePart,
+}
+
+local rgb = Color3.fromRGB
+local M = Enum.Material
+local CREME, CORAIL, LAGON, MIEL = rgb(255, 241, 214), rgb(240, 110, 92), rgb(52, 150, 156), rgb(245, 190, 84)
+local BOIS, BOIS_FONCE, SABLE, PIERRE = rgb(181, 132, 88), rgb(120, 82, 56), rgb(236, 208, 158), rgb(196, 186, 176)
+local FEUILLE, METAL, ENCRE, VERRE = rgb(86, 152, 92), rgb(120, 128, 138), rgb(48, 38, 66), rgb(190, 232, 240)
+
+local Monde = {}
+
+local function groupe(parent: Instance, nom: string): Model
+	local m = Instance.new("Model")
+	m.Name = nom
+	m.Parent = parent
+	return m
+end
+
+-- ---------------------------------------------------------------- objets à voler
+
+local dessins: { [string]: (Model, number, number, number) -> BasePart } = {
+	cornet = function(m, x, y, z)
+		local base = cylindre(m, "Gaufre", 0.7, 1.3, x, y, z, rgb(214, 156, 88))
+		boule(m, "Boule1", 1.2, x, y + 1.6, z, rgb(255, 182, 193))
+		boule(m, "Boule2", 1, x, y + 2.4, z, rgb(176, 226, 190))
+		return base
+	end,
+	sardines = function(m, x, y, z)
+		local base = bloc(m, "Boite", 2, 0.7, 1.3, x, y, z, LAGON, M.Metal)
+		bloc(m, "Etiquette", 1.4, 0.08, 0.8, x, y + 0.7, z, MIEL)
+		return base
+	end,
+	bouee = function(m, x, y, z)
+		local base = cylindre(m, "Fond", 1.4, 0.2, x, y + 0.3, z, CREME)
+		base.Transparency = 1
+		for i = 1, 12 do
+			local cf = CFrame.new(x, y + 0.45, z) * CFrame.Angles(0, i * math.pi / 6, 0) * CFrame.new(0, 0, -1.3)
+			piece(m, "Anneau", Vector3.new(0.85, 0.8, 0.8), cf, if i % 4 < 2 then CORAIL else CREME)
+		end
+		return base
+	end,
+	couronne = function(m, x, y, z)
+		local base = cylindre(m, "Cercle", 2, 0.7, x, y, z, rgb(255, 200, 60), M.Metal)
+		for i = 1, 6 do
+			local a = i * math.pi / 3
+			boule(m, "Perle", 0.55, x + math.cos(a) * 0.85, y + 1, z + math.sin(a) * 0.85, rgb(245, 235, 240))
+		end
+		return base
+	end,
+	ampoule = function(m, x, y, z)
+		local base = cylindre(m, "Culot", 1.4, 1.2, x, y, z, METAL, M.Metal)
+		local verre = boule(m, "Verre", 3, x, y + 2.4, z, rgb(255, 236, 160), M.Neon)
+		local l = Instance.new("PointLight")
+		l.Range, l.Brightness, l.Color = 30, 2, rgb(255, 230, 160)
+		l.Parent = verre
+		return base
+	end,
+	gramophone = function(m, x, y, z)
+		local base = bloc(m, "Caisse", 2.4, 1.3, 2.4, x, y, z, BOIS_FONCE, M.Wood)
+		cylindre(m, "Disque", 2, 0.15, x, y + 1.3, z, ENCRE)
+		for i = 0, 3 do
+			local d = 0.6 + i * 0.6
+			local c = piece(m, "Pavillon", Vector3.new(0.5, d, d), CFrame.new(x, y + 2 + i * 0.4, z - 0.6 - i * 0.05) * CFrame.Angles(0, 0, math.pi / 2), rgb(226, 170, 70), M.Metal)
+			c.Shape = Enum.PartType.Cylinder
+		end
+		return base
+	end,
+}
+
+local function objet(parent: Instance, genre: string, nom: string, x: number, y: number, z: number)
+	local m = groupe(parent, genre)
+	m:SetAttribute("Objet", genre)
+	local base = dessins[genre](m, x, y, z)
+	m.PrimaryPart = base
+	for _, p in m:GetChildren() do
+		if p:IsA("BasePart") then
+			p.CanCollide = false
+			p.Massless = true
+			if p ~= base then
+				Formes.souder(base, p)
+			end
+		end
+	end
+	local invite = Formes.invite(base, "Prendre", "Chaparder", nom)
+	if genre == "couronne" then
+		invite.MaxActivationDistance = 5 -- sinon on la vole à travers le mur
+	end
+end
+
+-- ---------------------------------------------------------------- décor
+
+local function palmier(parent: Instance, x: number, z: number, h: number)
+	local m = groupe(parent, "Palmier")
+	for i = 0, 4 do
+		cylindre(m, "Tronc", 1.7 - i * 0.15, h / 5 + 0.1, x + i * i * 0.12, i * h / 5, z, BOIS, M.Wood)
+	end
+	for i = 1, 7 do
+		local cf = CFrame.new(x + 1.9, h, z) * CFrame.Angles(0, i * math.pi * 2 / 7, 0)
+		for j, pente in { 8, -22 } do
+			local bout = cf * CFrame.new(0, if j == 1 then 0.2 else -0.3, -2 - (j - 1) * 3.6) * CFrame.Angles(math.rad(pente), 0, 0)
+			local p = piece(m, "Palme", Vector3.new(1.8 - j * 0.3, 0.25, 4), bout, FEUILLE)
+			p.CanCollide = false
+		end
+	end
+end
+
+local function lampadaire(parent: Instance, x: number, z: number)
+	local m = groupe(parent, "Lampadaire")
+	cylindre(m, "Mat", 0.6, 10, x, 0, z, LAGON, M.Metal)
+	local globe = boule(m, "Globe", 1.9, x, 10.7, z, rgb(255, 226, 170), M.Neon)
+	local l = Instance.new("PointLight")
+	l.Range, l.Brightness, l.Color = 22, 1, rgb(255, 210, 150)
+	l.Parent = globe
+end
+
+-- Boutique ouverte vers le sud, avec comptoir et store rayé.
+local function echoppe(parent: Instance, nom: string, x: number, z: number, l: number, couleur: Color3)
+	local m = groupe(parent, nom)
+	bloc(m, "Plancher", l, 0.3, 12, x, 0, z, BOIS, M.WoodPlanks)
+	bloc(m, "Fond", l, 11, 1, x, 0, z - 6, couleur)
+	bloc(m, "Cote", 1, 11, 12, x - l / 2, 0, z, couleur)
+	bloc(m, "Cote", 1, 11, 12, x + l / 2, 0, z, couleur)
+	bloc(m, "Toit", l + 2, 1, 14, x, 11, z, CREME)
+	bloc(m, "Comptoir", l - 7, 3, 2, x - 2, 0.3, z + 3, BOIS_FONCE, M.Wood)
+	local n = math.floor(l / 2)
+	for i = 1, n do
+		local cf = CFrame.new(x - l / 2 + (i - 0.5) * l / n, 10, z + 8.2) * CFrame.Angles(math.rad(22), 0, 0)
+		piece(m, "Store", Vector3.new(l / n, 0.3, 4.4), cf, if i % 2 == 0 then CREME else couleur)
+	end
+	local enseigne = bloc(m, "Enseigne", l - 2, 3, 0.6, x, 12, z + 6.4, CREME)
+	Formes.panneau(enseigne, Enum.NormalId.Back, nom, ENCRE)
+end
+
+local function table_(parent: Instance, x: number, z: number)
+	local m = groupe(parent, "Table")
+	cylindre(m, "Pied", 0.7, 2.8, x, 0, z, METAL, M.Metal)
+	cylindre(m, "Plateau", 5, 0.4, x, 2.8, z, CREME)
+	for _, c in { -1, 1 } do
+		cylindre(m, "Tabouret", 1.8, 1.7, x + c * 4, 0, z, CORAIL)
+	end
+end
+
+local function frites(parent: Instance, x: number, y: number, z: number)
+	local m = groupe(parent, "Frites")
+	local b = bloc(m, "Barquette", 1.3, 0.9, 1, x, y, z, CORAIL)
+	for i = 1, 6 do
+		piece(m, "Frite", Vector3.new(0.18, 1.1, 0.18), CFrame.new(x - 0.5 + i * 0.15, y + 1.1, z + (i % 3 - 1) * 0.2) * CFrame.Angles(0, 0, math.rad((i - 3) * -7)), MIEL)
+	end
+	Formes.invite(b, "Frites", "Engloutir", "Frites")
+end
+
+local function transat(parent: Instance, x: number, z: number, couleur: Color3)
+	local m = groupe(parent, "Transat")
+	m:SetAttribute("Encrable", "transat")
+	bloc(m, "Assise", 3, 0.4, 4, x, 1.2, z, couleur, M.Fabric)
+	piece(m, "Dossier", Vector3.new(3, 0.4, 4), CFrame.new(x, 2.75, z - 3.3) * CFrame.Angles(math.rad(48), 0, 0), couleur, M.Fabric)
+	for _, sx in { -1.4, 1.4 } do
+		bloc(m, "Pied", 0.3, 1.2, 0.3, x + sx, 0, z + 1.6, BOIS)
+		bloc(m, "Pied", 0.3, 1.2, 0.3, x + sx, 0, z - 1.6, BOIS)
+	end
+end
+
+local function parasol(parent: Instance, x: number, z: number, couleur: Color3)
+	local m = groupe(parent, "Parasol")
+	cylindre(m, "Mat", 0.4, 8, x, 0, z, CREME)
+	for i = 0, 3 do
+		cylindre(m, "Toile", 9 - i * 2.2, 0.5, x, 7.4 + i * 0.45, z, if i % 2 == 0 then couleur else CREME, M.Fabric)
+	end
+end
+
+local function chateau(parent: Instance, x: number, z: number)
+	local m = groupe(parent, "Chateau")
+	local base = bloc(m, "Base", 4, 1.4, 4, x, 0, z, rgb(222, 184, 126), M.Sand)
+	for _, sx in { -1.6, 1.6 } do
+		for _, sz in { -1.6, 1.6 } do
+			cylindre(m, "Tour", 1.3, 2.6, x + sx, 0, z + sz, rgb(222, 184, 126), M.Sand)
+		end
+	end
+	bloc(m, "Donjon", 1.6, 3.2, 1.6, x, 0, z, rgb(228, 192, 136), M.Sand)
+	bloc(m, "Fanion", 0.9, 0.6, 0.1, x + 0.4, 4, z, CORAIL)
+	bloc(m, "Hampe", 0.1, 1.6, 0.1, x, 3.2, z, BOIS)
+	Formes.invite(base, "Chateau", "Écrabouiller", "Château de sable")
+end
+
+local function affiche(parent: Instance, x: number, z: number, angle: number)
+	local m = groupe(parent, "Affiche")
+	m:SetAttribute("Encrable", "affiche")
+	local cf = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(angle), 0)
+	piece(m, "Pied", Vector3.new(0.5, 3, 0.5), cf * CFrame.new(-2, 1.5, 0), BOIS)
+	piece(m, "Pied", Vector3.new(0.5, 3, 0.5), cf * CFrame.new(2, 1.5, 0), BOIS)
+	piece(m, "Cadre", Vector3.new(6, 6, 0.4), cf * CFrame.new(0, 6, 0.1), BOIS_FONCE)
+	local toile = piece(m, "Toile", Vector3.new(5.4, 5.4, 0.4), cf * CFrame.new(0, 6, -0.1), CREME)
+	Formes.panneau(toile, Enum.NormalId.Front, "VOTEZ\nMAIRE BIGORNEAU\nUne ville propre !", LAGON)
+end
+
+local function musee(parent: Instance): BasePart
+	local m = groupe(parent, "Musee")
+	local x0, x1, z0, z1 = -86, -38, -86, -54
+	local mur = rgb(232, 206, 186)
+	bloc(m, "Sol", 48, 0.3, 32, -62, 0, -70, rgb(206, 192, 200), M.Marble)
+	bloc(m, "Nord", 49, 14, 1, -62, 0, z0, mur)
+	bloc(m, "Ouest", 1, 14, 32, x0, 0, -70, mur)
+	bloc(m, "Est", 1, 14, 32, x1, 0, -70, mur)
+	bloc(m, "Sud", 18.5, 14, 1, -77, 0, z1, mur)
+	bloc(m, "Sud", 18.5, 14, 1, -47, 0, z1, mur)
+	bloc(m, "Linteau", 12, 4, 1, -62, 10, z1, mur)
+	bloc(m, "Toit", 52, 1.2, 35, -62, 14, -70, LAGON)
+	for i = 0, 5 do
+		cylindre(m, "Colonne", 1.8, 14, -82 + i * 8, 0, -51, CREME, M.Marble)
+	end
+	bloc(m, "Portique", 48, 1.2, 5, -62, 14, -51.5, CREME)
+	local e = bloc(m, "Enseigne", 26, 3, 0.6, -62, 15.2, -49.4, CREME)
+	Formes.panneau(e, Enum.NormalId.Back, "Musée des Marées", ENCRE)
+	-- salle d'exposition
+	for i, c in { CORAIL, MIEL, FEUILLE } do
+		local x = -64 + i * 6
+		bloc(m, "Socle", 2.6, 3, 2.6, x, 0.3, -79, CREME, M.Marble)
+		boule(m, "Coquillage", 2, x, 4.2, -79, c)
+	end
+	for _, x in { -60, -46 } do
+		local plafond = bloc(m, "Plafonnier", 4, 0.3, 4, x, 13.6, -68, rgb(255, 236, 200), M.Neon)
+		local l = Instance.new("PointLight")
+		l.Range, l.Brightness, l.Color = 26, 1.2, rgb(255, 226, 180)
+		l.Parent = plafond
+	end
+	-- réserve
+	bloc(m, "Cloison", 14, 14, 1, -79, 0, -72, METAL, M.Metal)
+	bloc(m, "Cloison", 1, 14, 4, -72, 0, -84, METAL, M.Metal)
+	bloc(m, "Cloison", 1, 14, 4, -72, 0, -74, METAL, M.Metal)
+	bloc(m, "Cloison", 1, 6, 6, -72, 8, -79, METAL, M.Metal)
+	local porte = bloc(m, "PorteReserve", 0.8, 8, 6, -72, 0, -79, CORAIL, M.DiamondPlate)
+	bloc(m, "Socle", 3, 3, 3, -80, 0.3, -79, CREME, M.Marble)
+	-- levier
+	bloc(m, "Boitier", 1.6, 3, 1, -43, 3, -55, METAL, M.Metal)
+	local manche = bloc(m, "Levier", 0.4, 2, 0.4, -43, 4.5, -56, CORAIL)
+	Formes.invite(manche, "Levier", "Actionner", "Levier de la réserve")
+	-- bouton intérieur, pour ne pas rester enfermé
+	local bouton = bloc(m, "BoutonInterieur", 0.5, 1.2, 1.2, -72.8, 4, -84, FEUILLE, M.Neon)
+	Formes.invite(bouton, "Levier", "Ouvrir", "Sortie").MaxActivationDistance = 5
+	return porte
+end
+
+local function phare(parent: Instance)
+	local m = groupe(parent, "Phare")
+	local x, z = 88, 12
+	for i = 0, 4 do
+		cylindre(m, "Tour", 14, 8, x, i * 8, z, if i % 2 == 0 then CREME else CORAIL)
+	end
+	for i = 1, 40 do
+		local cf = CFrame.new(x, i - 0.5, z) * CFrame.Angles(0, math.rad(i * 18), 0) * CFrame.new(9, 0, 0)
+		piece(m, "Marche", Vector3.new(5, 1, 4), cf, BOIS, M.WoodPlanks)
+	end
+	for i = 1, 4 do
+		local a = i * math.pi / 2 + math.pi / 4
+		cylindre(m, "Poteau", 0.6, 9, x + math.cos(a) * 6, 40, z + math.sin(a) * 6, LAGON, M.Metal)
+	end
+	for i = 0, 3 do
+		cylindre(m, "Toit", 15 - i * 4, 1.4, x, 49 + i * 1.4, z, LAGON)
+	end
+	cylindre(m, "Socle", 3, 1.5, x, 40, z, METAL, M.Metal)
+end
+
+local function jetee(parent: Instance)
+	local m = groupe(parent, "Jetee")
+	for i = 0, 17 do
+		bloc(m, "Planche", 18, 1, 4.9, 48, -1, 42.5 + i * 5, if i % 2 == 0 then BOIS else rgb(170, 122, 80), M.WoodPlanks)
+	end
+	for i = 0, 5 do
+		for _, x in { 40, 56 } do
+			cylindre(m, "Pilier", 1.4, 16, x, -13, 48 + i * 15, BOIS_FONCE, M.Wood)
+			boule(m, "Lampion", 1, x, 3.5, 48 + i * 15, rgb(255, 196, 120), M.Neon)
+		end
+	end
+	-- grande roue
+	local cx, cy, cz = 54.5, 17, 92
+	for i = 1, 24 do
+		local a = CFrame.new(cx, cy, cz) * CFrame.Angles(i * math.pi / 12, 0, 0)
+		piece(m, "Jante", Vector3.new(0.8, 0.8, 3.7), a * CFrame.new(0, 14, 0), CREME)
+		if i % 3 == 0 then
+			piece(m, "Rayon", Vector3.new(0.3, 14, 0.3), a * CFrame.new(0, 7, 0), METAL)
+			local p = (a * CFrame.new(0, 14, 0)).Position
+			bloc(m, "Nacelle", 2.6, 2, 2.4, cx, p.Y - 2.6, p.Z, ({ CORAIL, LAGON, MIEL })[(i // 3) % 3 + 1])
+		end
+	end
+	for _, s in { -1, 1 } do
+		piece(m, "Bequille", Vector3.new(0.8, 18, 0.8), CFrame.new(cx + 1.4, 8.5, cz + s * 3.4) * CFrame.Angles(math.rad(s * -22), 0, 0), LAGON, M.Metal)
+	end
+	-- feu d'artifice
+	local caisse = bloc(m, "Caisse", 5, 1.6, 3, 48, 0, 124, BOIS_FONCE, M.Wood)
+	for i = 0, 2 do
+		cylindre(m, "Fusee", 0.9, 2.6, 46.5 + i * 1.5, 1.6, 124, ({ CORAIL, MIEL, LAGON })[i + 1])
+	end
+	Formes.invite(caisse, "Artifice", "Allumer la mèche", "Feu d'artifice", 1.5)
+end
+
+local function repaire(parent: Instance, x: number, z: number)
+	local m = groupe(parent, "Repaire")
+	local roche = rgb(142, 122, 142)
+	for i = 0, 8 do
+		local a = math.rad(70 + i * 27.5) -- ouvert vers l'est
+		local r = boule(m, "Rocher", 8 + (i % 3) * 1.5, x + math.cos(a) * 12, 2.5, z + math.sin(a) * 12, roche, M.Rock)
+		r.CFrame *= CFrame.Angles(i, i * 2, 0)
+	end
+	local tapis = cylindre(m, "Tapis", 18, 0.2, x, 0, z, LAGON, M.Fabric)
+	tapis.CanCollide = false
+	for i = 1, 14 do
+		boule(m, "Perle", 0.8 + (i % 3) * 0.2, x - 7 + (i % 4) * 0.8, 0.5 + (i // 7) * 0.6, z - 1.6 + (i % 5) * 0.8, rgb(248, 236, 242))
+	end
+	local mat = groupe(m, "Drapeau")
+	cylindre(mat, "Mat", 0.5, 17, x - 12, 0, z, BOIS)
+	local d = bloc(mat, "Toile", 0.3, 5, 9, x - 12, 12, z + 4.7, CORAIL, M.Fabric)
+	Formes.panneau(d, Enum.NormalId.Right, "REPAIRE", CREME)
+end
+
+local function bocal(parent: Instance, x: number, z: number)
+	local m = groupe(parent, "Bocal")
+	cylindre(m, "Socle", 14, 1, x, 0, z, METAL, M.Metal)
+	for i = 1, 12 do
+		local cf = CFrame.new(x, 7, z) * CFrame.Angles(0, i * math.pi / 6, 0) * CFrame.new(0, 0, -6)
+		local v = piece(m, "Verre", Vector3.new(3.4, 12, 0.5), cf, VERRE, M.Glass)
+		v.Transparency = 0.65
+	end
+	cylindre(m, "Couvercle", 13.5, 1, x, 13, z, CORAIL)
+	local bouton = bloc(m, "Borne", 1.6, 3.4, 1.6, x + 9, 0, z + 5, LAGON)
+	boule(m, "Bouton", 1, x + 9, 3.6, z + 5, CORAIL, M.Neon)
+	local i = Formes.invite(bouton, "Liberer", "Libérer les poulpes", "Bocal", 2)
+	i.Enabled = false
+	i.Name = "InviteBocal"
+end
+
+function Monde.construire(): Monde
+	local modele = Instance.new("Model")
+	modele.Name = "Monde"
+	local decor = groupe(modele, "Decor")
+	local objets = groupe(modele, "Objets")
+
+	-- sols
+	bloc(decor, "Place", 220, 4, 120, 0, -4, -50, rgb(214, 196, 178), M.Cobblestone)
+	bloc(decor, "Plage", 220, 4, 30, 0, -4, 25, SABLE, M.Sand)
+	local pente = Instance.new("WedgePart")
+	pente.Name = "Pente"
+	pente.Size = Vector3.new(220, 12, 40)
+	pente.CFrame = CFrame.new(0, -6, 60) * CFrame.Angles(0, math.pi, 0)
+	pente.Color, pente.Material, pente.Anchored = SABLE, M.Sand, true
+	pente.Parent = decor
+	bloc(decor, "FondMarin", 220, 4, 90, 0, -16, 125, rgb(206, 184, 146), M.Sand)
+	-- limites invisibles
+	for _, b in { { 2, 280, -111, 30 }, { 2, 280, 111, 30 }, { 224, 2, 0, -111 }, { 224, 2, 0, 169 } } do
+		local mur = bloc(decor, "Limite", b[1], 90, b[2], b[3], -16, b[4], CREME)
+		mur.Transparency = 1
+	end
+	for _, b in { { 3, 120, -109, -50 }, { 3, 120, 109, -50 }, { 220, 3, 0, -109 } } do
+		bloc(decor, "Haie", b[1], 7, b[2], b[3], 0, b[4], FEUILLE, M.Grass)
+	end
+
+	-- place et fontaine
+	cylindre(decor, "Dallage", 46, 0.15, 0, 0, -22, CREME, M.Slate)
+	cylindre(decor, "Bassin", 16, 1.8, 0, 0, -22, PIERRE, M.Marble)
+	cylindre(decor, "Eau", 14, 0.3, 0, 1.7, -22, rgb(110, 196, 214), M.Glass)
+	cylindre(decor, "Colonne", 2, 6, 0, 1.8, -22, PIERRE, M.Marble)
+	cylindre(decor, "Vasque", 7, 0.8, 0, 6, -22, PIERRE, M.Marble)
+	boule(decor, "Sommet", 2.4, 0, 8, -22, LAGON, M.Marble)
+
+	-- bâtiments
+	local porte = musee(decor)
+	echoppe(decor, "Glaces Banquise", 28, -72, 22, rgb(240, 158, 170))
+	echoppe(decor, "Café de la Houle", -8, -78, 26, MIEL)
+	echoppe(decor, "Poissonnerie Arête", 72, -76, 28, LAGON)
+	phare(decor)
+	jetee(decor)
+	bocal(decor, 48, -96)
+
+	-- kiosque à musique
+	cylindre(decor, "Estrade", 22, 1, 74, 0, -32, CREME, M.WoodPlanks)
+	for i = 1, 8 do
+		local a = i * math.pi / 4 + math.pi / 8
+		cylindre(decor, "Poteau", 0.7, 10, 74 + math.cos(a) * 9.5, 1, -32 + math.sin(a) * 9.5, CORAIL)
+	end
+	for i = 0, 4 do
+		cylindre(decor, "Toit", 24 - i * 5, 1, 74, 11 + i, -32, if i % 2 == 0 then CORAIL else CREME)
+	end
+
+	-- cabines de plage
+	for i = 0, 4 do
+		local x, c = -44 + i * 10, ({ CORAIL, LAGON, MIEL })[i % 3 + 1]
+		bloc(decor, "Cabine", 7, 9, 7, x, 0, 13, c, M.WoodPlanks)
+		bloc(decor, "PorteCabine", 3.4, 6.5, 0.3, x, 0, 16.6, CREME, M.WoodPlanks)
+		bloc(decor, "ToitCabine", 8.4, 0.8, 8.4, x, 9, 13, CREME)
+	end
+
+	-- cloche du port
+	local porche = groupe(decor, "Cloche")
+	bloc(porche, "Pied", 0.8, 10, 0.8, 27, 0, 34, BOIS_FONCE, M.Wood)
+	bloc(porche, "Pied", 0.8, 10, 0.8, 34, 0, 34, BOIS_FONCE, M.Wood)
+	bloc(porche, "Poutre", 9, 0.8, 1, 30.5, 10, 34, BOIS_FONCE, M.Wood)
+	cylindre(porche, "Couronnement", 2, 1.4, 30.5, 8.4, 34, MIEL, M.Metal)
+	local cl = cylindre(porche, "Robe", 3.2, 2, 30.5, 6.4, 34, MIEL, M.Metal)
+	Formes.invite(cl, "Cloche", "Sonner", "Cloche du port")
+
+	-- végétation, lampadaires, caisses où se cacher
+	for _, p in { { -26, -40, 15 }, { 26, -40, 17 }, { -28, -4, 16 }, { 28, -4, 14 }, { -100, -30, 18 }, { 100, -50, 16 }, { 0, 22, 13 }, { 66, 28, 15 }, { -98, 6, 16 }, { 8, -98, 15 } } do
+		palmier(decor, p[1], p[2], p[3])
+	end
+	for _, p in { { -16, -42 }, { 16, -42 }, { -16, -2 }, { 16, -2 }, { -50, -20 }, { 50, -20 }, { 48, -58 }, { -30, -60 } } do
+		lampadaire(decor, p[1], p[2])
+	end
+	for _, p in { { -42, -34 }, { -70, -28 }, { 42, -6 }, { 50, -44 }, { 96, -90 }, { -24, -92 }, { 62, 8 }, { -60, -6 } } do
+		bloc(decor, "Caisse", 5, 5, 5, p[1], 0, p[2], BOIS, M.WoodPlanks)
+		bloc(decor, "Caisse", 4, 4, 4, p[1] + 4.8, 0, p[2] + 1, BOIS_FONCE, M.WoodPlanks)
+	end
+	affiche(decor, -34, -28, 270)
+	affiche(decor, 38, -28, 90)
+	affiche(decor, -10, 4, 0)
+	affiche(decor, 12, -52, 180)
+
+	-- plage
+	for i, x in { -52, -38, -24, -6, 6, 18, 72 } do
+		transat(decor, x, 30, ({ CORAIL, LAGON, MIEL })[i % 3 + 1])
+		if i % 2 == 1 then
+			parasol(decor, x + 4, 29, ({ LAGON, MIEL, CORAIL })[i % 3 + 1])
+		end
+	end
+	for _, p in { { -45, 36 }, { -31, 37 }, { -13, 36 }, { 0, 37 }, { 12, 36 }, { 64, 36 } } do
+		chateau(decor, p[1], p[2])
+	end
+
+	-- café
+	for i, p in { { -20, -60 }, { -8, -58 }, { 4, -62 } } do
+		table_(decor, p[1], p[2])
+		frites(decor, p[1] - 1.2, 3.2, p[2])
+		frites(decor, p[1] + 1.2, 3.2, p[2] + (i - 2) * 0.5)
+	end
+	frites(decor, -14, 3.3, -75)
+	frites(decor, -8, 3.3, -75)
+
+	-- butin
+	for i = 0, 2 do
+		objet(objets, "cornet", "Cornet de glace", 21 + i * 4, 3.3, -69)
+	end
+	objet(objets, "cornet", "Cornet de glace", 4, 3.2, -61.2)
+	objet(objets, "cornet", "Cornet de glace", 36, 0.3, -74)
+	for i = 0, 3 do
+		objet(objets, "sardines", "Boîte de sardines", 62 + i * 5, 3.3, -73)
+	end
+	objet(objets, "sardines", "Boîte de sardines", 62, 0.3, -79)
+	objet(objets, "sardines", "Boîte de sardines", 82, 0.3, -79)
+	objet(objets, "bouee", "Bouée", -30, 0, 26)
+	objet(objets, "bouee", "Bouée", 24, 0, 26)
+	objet(objets, "bouee", "Bouée", 43, 0, 80)
+	objet(objets, "couronne", "Couronne", -80, 3.3, -79)
+	objet(objets, "ampoule", "Ampoule du phare", 88, 41.5, 12)
+	objet(objets, "gramophone", "Gramophone", 74, 1, -32)
+
+	-- repaire
+	local rx, rz = -82, 24
+	repaire(decor, rx, rz)
+	local apparitions = {}
+	for i = 0, 3 do
+		table.insert(apparitions, CFrame.new(rx - 2 + (i % 2) * 5, 4, rz - 3 + (i // 2) * 6) * CFrame.Angles(0, -math.pi / 2, 0))
+	end
+
+	local v = Vector3.new
+	return {
+		modele = modele,
+		apparitions = apparitions,
+		repaire = v(rx, 0, rz),
+		bocal = CFrame.new(48, 4, -96),
+		sortieBocal = CFrame.new(48, 4, -84),
+		robot = CFrame.new(0, 5, -42),
+		patrouille = {
+			v(0, 0, -44), v(-40, 0, -44), v(-62, 0, -62), v(-46, 0, -10), v(-30, 0, 22),
+			v(12, 0, 24), v(48, 0, 30), v(60, 0, -10), v(74, 0, -50), v(72, 0, -62), v(28, 0, -58), v(-8, 0, -50),
+		},
+		porteReserve = porte,
+	}
+end
+
+-- À appeler une seule fois : mer et ambiance.
+function Monde.ambiance()
+	workspace.Terrain:FillBlock(CFrame.new(0, -7, 104), Vector3.new(220, 10, 128), M.Water)
+	workspace.Terrain.WaterColor = rgb(44, 140, 158)
+	workspace.Terrain.WaterTransparency = 0.6
+
+	local lumiere = game:GetService("Lighting")
+	lumiere.ClockTime = 17.2
+	lumiere.GeographicLatitude = 30
+	lumiere.Brightness = 2.4
+	lumiere.Ambient = rgb(120, 100, 116)
+	lumiere.OutdoorAmbient = rgb(150, 126, 134)
+	local air = Instance.new("Atmosphere")
+	air.Density, air.Haze, air.Glare = 0.28, 1.6, 0.4
+	air.Color, air.Decay = rgb(255, 214, 184), rgb(232, 138, 118)
+	air.Parent = lumiere
+	local eclat = Instance.new("BloomEffect")
+	eclat.Intensity, eclat.Size, eclat.Threshold = 0.4, 20, 1.4
+	eclat.Parent = lumiere
+end
+
+return Monde
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="10">
+        <Properties>
+          <string name="Name">Poulpe</string>
+          <string name="Source"><![CDATA[--!strict
+-- Fabrique le personnage des joueurs et gère son apparence.
+local Formes = require(script.Parent.Formes)
+
+local Poulpe = {}
+
+local BLANC = Color3.fromRGB(255, 255, 255)
+local NOIR = Color3.fromRGB(35, 28, 48)
+local SABLE = Color3.fromRGB(214, 190, 150)
+
+function Poulpe.fabriquer(couleur: Color3): Model
+	local modele = Instance.new("Model")
+	modele.Name = "StarterCharacter"
+
+	local racine = Formes.piece(modele, "HumanoidRootPart", Vector3.new(2, 2, 2), CFrame.new(), couleur)
+	racine.Transparency = 1
+	modele.PrimaryPart = racine
+
+	local function fixer(p: BasePart, peau: boolean)
+		p.CanCollide = false
+		p.Massless = true
+		if peau then
+			p:SetAttribute("Peau", true)
+		end
+	end
+	local function coller(p: BasePart, peau: boolean)
+		fixer(p, peau)
+		Formes.souder(racine, p)
+	end
+
+	coller(Formes.ovale(modele, "Head", Vector3.new(3, 3.5, 3.1), CFrame.new(0, 1.2, 0.25) * CFrame.Angles(math.rad(12), 0, 0), couleur), true)
+	coller(Formes.ovale(modele, "Jupe", Vector3.new(2.7, 1.6, 2.7), CFrame.new(0, -0.3, 0), couleur), true)
+	for _, cote in { -1, 1 } do
+		coller(Formes.boule(modele, "Oeil", 1, cote * 0.72, 0.85, -1.15, BLANC), false)
+		coller(Formes.boule(modele, "Pupille", 0.5, cote * 0.7, 0.85, -1.5, NOIR), false)
+	end
+	coller(Formes.boule(modele, "Siphon", 0.7, 0, 0.1, -1.3, couleur), true)
+
+	for i = 1, 8 do
+		local angle = (i - 0.5) * math.pi / 4
+		local haut = Formes.ovale(modele, "Tentacule", Vector3.new(0.8, 0.8, 1.9), CFrame.new(), couleur)
+		local bout = Formes.ovale(modele, "Bout", Vector3.new(0.55, 0.55, 1.7), CFrame.new(), couleur)
+		fixer(haut, true)
+		fixer(bout, true)
+
+		local m1 = Instance.new("Motor6D")
+		m1.Name = "Hanche" .. i
+		m1.Part0 = racine
+		m1.Part1 = haut
+		m1.C0 = CFrame.Angles(0, angle, 0) * CFrame.new(0, -0.6, -0.7) * CFrame.Angles(math.rad(-48), 0, 0)
+		m1.C1 = CFrame.new(0, 0, 0.75)
+		m1.Parent = racine
+
+		local m2 = Instance.new("Motor6D")
+		m2.Name = "Bout" .. i
+		m2.Part0 = haut
+		m2.Part1 = bout
+		m2.C0 = CFrame.new(0, 0, -0.75) * CFrame.Angles(math.rad(42), 0, 0)
+		m2.C1 = CFrame.new(0, 0, 0.65)
+		m2.Parent = haut
+
+		haut.CFrame = racine.CFrame * m1.C0 * m1.C1:Inverse()
+		bout.CFrame = haut.CFrame * m2.C0 * m2.C1:Inverse()
+	end
+
+	local humanoide = Instance.new("Humanoid")
+	humanoide.RigType = Enum.HumanoidRigType.R15
+	humanoide.AutomaticScalingEnabled = false
+	humanoide.RequiresNeck = false
+	humanoide.HipHeight = 1.15
+	humanoide.UseJumpPower = true
+	humanoide.Parent = modele
+
+	for _, p in modele:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.Anchored = false
+		end
+	end
+	return modele
+end
+
+function Poulpe.habiller(personnage: Instance, couleur: Color3, camoufle: boolean)
+	for _, p in personnage:GetChildren() do
+		if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+			p.Transparency = if camoufle then 0.8 else 0
+			if p:GetAttribute("Peau") then
+				p.Color = if camoufle then SABLE else couleur
+			end
+		end
+	end
+end
+
+return Poulpe
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="11">
+        <Properties>
+          <string name="Name">Robot</string>
+          <string name="Source"><![CDATA[--!strict
+-- Astik, le robot nettoyeur : patrouille, enquête, poursuite.
+local PathfindingService = game:GetService("PathfindingService")
+local Commun = game:GetService("ReplicatedStorage"):WaitForChild("Commun")
+local C = require(Commun.Config).Reglages
+local Formes = require(script.Parent.Formes)
+
+export type Cible = { cle: any, racine: BasePart, bruyant: boolean, camoufle: boolean }
+
+export type Robot = {
+	modele: Model,
+	racine: BasePart,
+	humanoide: Humanoid,
+	patrouille: { Vector3 },
+	repaire: Vector3,
+	etape: number,
+	etat: string,
+	etourdiJusqua: number,
+	cible: Cible?,
+	vuLe: number,
+	pointInteret: Vector3?,
+	interetJusqua: number,
+	chemin: { PathWaypoint }?,
+	indexChemin: number,
+	calculLe: number,
+	calculEnCours: boolean,
+	dernierePosition: Vector3,
+	bougeLe: number,
+	changer: (Robot, string) -> (),
+	etourdir: (Robot) -> (),
+	entendre: (Robot, Vector3) -> (),
+	accessible: (Robot, Cible) -> boolean,
+	voit: (Robot, Cible) -> boolean,
+	aller: (Robot, Vector3) -> (),
+	penser: (Robot, { Cible }) -> Cible?,
+	detruire: (Robot) -> (),
+}
+
+local Robot = {}
+Robot.__index = Robot
+
+local ETATS = {
+	Patrouille = Color3.fromRGB(110, 230, 200),
+	Enquete = Color3.fromRGB(255, 200, 80),
+	Poursuite = Color3.fromRGB(255, 70, 70),
+	Etourdi = Color3.fromRGB(70, 60, 90),
+}
+
+function Robot.fabriquer(): Model
+	local m = Instance.new("Model")
+	m.Name = "Astik"
+	local blanc, bleu, gris = Color3.fromRGB(238, 240, 236), Color3.fromRGB(70, 110, 170), Color3.fromRGB(88, 92, 104)
+	local racine = Formes.piece(m, "HumanoidRootPart", Vector3.new(3, 3, 3), CFrame.new(), blanc)
+	racine.Transparency = 1
+	m.PrimaryPart = racine
+	local cuve = Formes.cylindre(m, "Cuve", 4.2, 4.4, 0, -1.4, 0, blanc)
+	Formes.cylindre(m, "Bande", 4.4, 0.7, 0, 0.2, 0, bleu)
+	Formes.cylindre(m, "Brosse", 5.4, 0.9, 0, -2.6, 0, bleu, Enum.Material.Fabric)
+	Formes.cylindre(m, "Chassis", 4.6, 0.5, 0, -1.8, 0, gris, Enum.Material.Metal)
+	Formes.boule(m, "Head", 3.9, 0, 3.2, 0, blanc)
+	local visiere = Formes.piece(m, "Visiere", Vector3.new(2.8, 0.9, 0.6), CFrame.new(0, 3.5, -1.8), ETATS.Patrouille, Enum.Material.Neon)
+	Formes.cylindre(m, "Gyrophare", 0.9, 0.8, 0, 5, 0, ETATS.Patrouille, Enum.Material.Neon)
+	-- balai et ventouse en guise de bras
+	Formes.piece(m, "Bras", Vector3.new(0.6, 0.6, 3), CFrame.new(-2.5, 0.8, -1.2), gris)
+	Formes.piece(m, "Bras", Vector3.new(0.6, 0.6, 3), CFrame.new(2.5, 0.8, -1.2), gris)
+	Formes.piece(m, "Manche", Vector3.new(0.35, 6, 0.35), CFrame.new(-2.5, 0.8, -2.8), Color3.fromRGB(200, 150, 100))
+	Formes.piece(m, "Poils", Vector3.new(2.6, 1, 0.8), CFrame.new(-2.5, -2.2, -2.8), Color3.fromRGB(240, 200, 100), Enum.Material.Fabric)
+	Formes.boule(m, "Ventouse", 1.6, 2.5, 0.8, -3, Color3.fromRGB(240, 110, 92))
+	local lampe = Instance.new("SpotLight")
+	lampe.Face, lampe.Angle, lampe.Range, lampe.Brightness = Enum.NormalId.Front, 70, C.ROBOT_VUE, 3
+	lampe.Color = ETATS.Patrouille
+	lampe.Parent = visiere
+	cuve.Name = "Cuve"
+
+	for _, p in m:GetChildren() do
+		if p:IsA("BasePart") then
+			if p ~= racine then
+				p.CanCollide = false
+				p.Massless = true
+				Formes.souder(racine, p)
+			end
+		end
+	end
+	for _, p in m:GetChildren() do
+		if p:IsA("BasePart") then
+			p.Anchored = false
+		end
+	end
+	local h = Instance.new("Humanoid")
+	h.RigType = Enum.HumanoidRigType.R15
+	h.AutomaticScalingEnabled = false
+	h.RequiresNeck = false
+	h.HipHeight = 1.2
+	h.WalkSpeed = C.ROBOT_PATROUILLE
+	h.UseJumpPower = true
+	h.JumpPower = 45
+	h.DisplayName = "Astik"
+	h.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	h.Parent = m
+	return m
+end
+
+function Robot.nouveau(cf: CFrame, patrouille: { Vector3 }, repaire: Vector3): Robot
+	local modele = Robot.fabriquer()
+	modele:PivotTo(cf)
+	modele.Parent = workspace
+	local self: Robot = setmetatable({
+		modele = modele,
+		racine = modele.PrimaryPart :: BasePart,
+		humanoide = modele:FindFirstChildOfClass("Humanoid") :: Humanoid,
+		patrouille = patrouille,
+		repaire = repaire,
+		etape = 1,
+		etat = "",
+		etourdiJusqua = 0,
+		cible = nil :: Cible?,
+		vuLe = -100,
+		pointInteret = nil :: Vector3?,
+		interetJusqua = 0,
+		chemin = nil :: { PathWaypoint }?,
+		indexChemin = 1,
+		calculLe = -100,
+		calculEnCours = false,
+		dernierePosition = cf.Position,
+		bougeLe = os.clock(),
+	}, Robot) :: any
+	self.racine:SetNetworkOwner(nil)
+	self.humanoide:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	self.humanoide:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+	self:changer("Patrouille")
+	return self
+end
+
+function Robot.changer(self: Robot, etat: string)
+	if self.etat == etat then
+		return
+	end
+	self.etat = etat
+	self.modele:SetAttribute("Etat", etat)
+	self.chemin = nil
+	self.humanoide.WalkSpeed = if etat == "Poursuite" then C.ROBOT_POURSUITE elseif etat == "Enquete" then 14 else C.ROBOT_PATROUILLE
+	local couleur = (ETATS :: any)[etat]
+	for _, p in self.modele:GetChildren() do
+		if p:IsA("BasePart") and (p.Name == "Visiere" or p.Name == "Gyrophare") then
+			p.Color = couleur
+			local lampe = p:FindFirstChildOfClass("SpotLight")
+			if lampe then
+				lampe.Color = couleur
+				lampe.Enabled = etat ~= "Etourdi"
+			end
+		end
+	end
+end
+
+function Robot.etourdir(self: Robot)
+	self.etourdiJusqua = os.clock() + C.ROBOT_ETOURDI
+	self.cible = nil
+	self:changer("Etourdi")
+	self.humanoide:MoveTo(self.racine.Position)
+end
+
+function Robot.entendre(self: Robot, ou: Vector3)
+	if self.etat == "Patrouille" or self.etat == "Enquete" then
+		self.pointInteret = ou
+		self.interetJusqua = os.clock() + 12
+		self:changer("Enquete")
+	end
+end
+
+local function aPlat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+function Robot.accessible(self: Robot, cible: Cible): boolean
+	local p = cible.racine.Position
+	-- L'eau et le repaire sont des refuges.
+	return cible.racine.Parent ~= nil and p.Y > C.Y_EAU + 0.5 and aPlat(p - self.repaire).Magnitude > C.RAYON_REPAIRE
+end
+
+function Robot.voit(self: Robot, cible: Cible): boolean
+	local ecart = cible.racine.Position - self.racine.Position
+	local distance = ecart.Magnitude
+	if distance > C.ROBOT_VUE or (cible.camoufle and distance > 7) then
+		return false
+	end
+	if distance > 8 and self.racine.CFrame.LookVector:Dot(ecart.Unit) < math.cos(math.rad(C.ROBOT_ANGLE)) then
+		return false
+	end
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { self.modele, cible.racine.Parent :: Instance }
+	local touche = workspace:Raycast(self.racine.Position + Vector3.new(0, 2, 0), ecart - Vector3.new(0, 1, 0), params)
+	return touche == nil or touche.Instance.Transparency > 0.6
+end
+
+function Robot.aller(self: Robot, but: Vector3)
+	local maintenant = os.clock()
+	local ici = self.racine.Position
+	-- Ligne droite si la voie est libre (jamais au-dessus de l'eau).
+	if but.Z < 40 and ici.Z < 40 and math.abs(but.Y - ici.Y) < 5 then
+		local params = RaycastParams.new()
+		params.FilterDescendantsInstances = { self.modele }
+		local ecart = aPlat(but - ici)
+		local touche = workspace:Spherecast(ici, 1.4, ecart, params)
+		if touche == nil or (self.cible and touche.Instance:IsDescendantOf(self.cible.racine.Parent :: Instance)) then
+			self.chemin = nil
+			self.humanoide:MoveTo(but)
+			return
+		end
+	end
+	if not self.calculEnCours and maintenant - self.calculLe > 0.7 then
+		self.calculEnCours = true
+		self.calculLe = maintenant
+		task.spawn(function()
+			local chemin = PathfindingService:CreatePath({ AgentRadius = 2.5, AgentHeight = 7, AgentCanJump = true, Costs = { Water = math.huge } })
+			local ok = pcall(function()
+				chemin:ComputeAsync(ici, but)
+			end)
+			if ok and chemin.Status == Enum.PathStatus.Success then
+				self.chemin = chemin:GetWaypoints()
+				self.indexChemin = 2
+			end
+			self.calculEnCours = false
+		end)
+	end
+	local chemin = self.chemin
+	if chemin then
+		local point = chemin[self.indexChemin]
+		if point and aPlat(point.Position - ici).Magnitude < 3 then
+			self.indexChemin += 1
+			point = chemin[self.indexChemin]
+		end
+		if point then
+			if point.Action == Enum.PathWaypointAction.Jump then
+				self.humanoide.Jump = true
+			end
+			self.humanoide:MoveTo(point.Position)
+		end
+	end
+end
+
+-- Renvoie la cible attrapée, s'il y en a une.
+function Robot.penser(self: Robot, cibles: { Cible }): Cible?
+	local maintenant = os.clock()
+	if maintenant < self.etourdiJusqua then
+		return nil
+	end
+	if self.etat == "Etourdi" then
+		self:changer("Patrouille")
+	end
+
+	local ici = self.racine.Position
+	local meilleure: Cible?, record = nil, math.huge
+	for _, cible in cibles do
+		if self:accessible(cible) then
+			local d = (cible.racine.Position - ici).Magnitude
+			if d < record and self:voit(cible) then
+				meilleure, record = cible, d
+			elseif cible.bruyant and not cible.camoufle and d < C.ROBOT_OUIE then
+				self:entendre(cible.racine.Position)
+			end
+		end
+	end
+
+	if meilleure then
+		self.cible = meilleure
+		self.vuLe = maintenant
+		self:changer("Poursuite")
+	end
+
+	local cible = self.cible
+	if cible and self.etat == "Poursuite" then
+		if not self:accessible(cible) or cible.camoufle and maintenant - self.vuLe > 0.5 or maintenant - self.vuLe > 2.5 then
+			self.cible = nil
+			self.pointInteret = if self:accessible(cible) then cible.racine.Position else ici
+			self.interetJusqua = maintenant + 6
+			self:changer("Enquete")
+		else
+			local ecart = cible.racine.Position - ici
+			if aPlat(ecart).Magnitude < C.ROBOT_CAPTURE and math.abs(ecart.Y) < 6 then
+				self.cible = nil
+				self:changer("Patrouille")
+				return cible
+			end
+			self:aller(cible.racine.Position)
+		end
+	end
+
+	if self.etat == "Enquete" then
+		local p = self.pointInteret
+		if not p or maintenant > self.interetJusqua or aPlat(p - ici).Magnitude < 4 then
+			self:changer("Patrouille")
+		else
+			self:aller(p)
+		end
+	elseif self.etat == "Patrouille" then
+		local p = self.patrouille[self.etape]
+		if aPlat(p - ici).Magnitude < 5 then
+			self.etape = self.etape % #self.patrouille + 1
+		else
+			self:aller(Vector3.new(p.X, ici.Y, p.Z))
+		end
+	end
+
+	-- Coincé : on passe à l'étape suivante.
+	if (ici - self.dernierePosition).Magnitude > 1.5 then
+		self.dernierePosition = ici
+		self.bougeLe = maintenant
+	elseif maintenant - self.bougeLe > 4 then
+		self.bougeLe = maintenant
+		self.etape = self.etape % #self.patrouille + 1
+		self.cible = nil
+		self.humanoide.Jump = true
+		self:changer("Patrouille")
+	end
+	return nil
+end
+
+function Robot.detruire(self: Robot)
+	self.modele:Destroy()
+end
+
+return Robot
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="12">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+      <float name="CameraMaxZoomDistance">30</float>
+      <bool name="EnableMouseLockOption">false</bool>
+      <bool name="LoadCharacterAppearance">false</bool>
+    </Properties>
+    <Item class="StarterCharacterScripts" referent="13">
+      <Properties>
+        <string name="Name">StarterCharacterScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="14">
+        <Properties>
+          <string name="Name">Animate</string>
+          <string name="Source"><![CDATA[-- Volontairement vide : remplace le script d'animation par défaut de Roblox.
+-- Les tentacules sont animés dans Client.client.luau.
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="StarterPlayerScripts" referent="15">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="16">
+        <Properties>
+          <string name="Name">Client</string>
+          <string name="Source"><![CDATA[--!strict
+-- Interface, commandes, animation des tentacules et effets.
+local ContextActionService = game:GetService("ContextActionService")
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local StarterGui = game:GetService("StarterGui")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Commun"):WaitForChild("Config") :: ModuleScript) :: any
+local C = Config.Reglages
+local reseau = ReplicatedStorage:WaitForChild("Reseau")
+local function distant(nom: string): RemoteEvent
+	return reseau:WaitForChild(nom) :: RemoteEvent
+end
+
+local moi = Players.LocalPlayer
+local rgb = Color3.fromRGB
+local CREME, ENCRE, CORAIL, LAGON, MIEL = rgb(255, 243, 220), rgb(48, 38, 66), rgb(240, 110, 92), rgb(38, 128, 134), rgb(245, 190, 84)
+
+-- ---------------------------------------------------------------- interface
+
+local ecran = Instance.new("ScreenGui")
+ecran.Name = "Poulpagaille"
+ecran.ResetOnSpawn = false
+ecran.Parent = moi:WaitForChild("PlayerGui")
+local echelle = Instance.new("UIScale")
+echelle.Parent = ecran
+
+local function creer(classe: string, parent: Instance, props: { [string]: any }): any
+	local o = Instance.new(classe) :: any
+	for cle, valeur in props do
+		o[cle] = valeur
+	end
+	if o:IsA("GuiObject") then
+		o.BorderSizePixel = 0
+	end
+	o.Parent = parent
+	return o
+end
+
+local function arrondir(o: Instance, rayon: number)
+	creer("UICorner", o, { CornerRadius = UDim.new(0, rayon) })
+end
+
+local function texte(parent: Instance, contenu: string, taille: number, couleur: Color3, props: { [string]: any }): TextLabel
+	local t = creer("TextLabel", parent, {
+		BackgroundTransparency = 1,
+		Font = Enum.Font.FredokaOne,
+		Text = contenu,
+		TextSize = taille,
+		TextColor3 = couleur,
+		TextWrapped = true,
+	})
+	for cle, valeur in props do
+		t[cle] = valeur
+	end
+	return t
+end
+
+-- Chronomètre et perles
+local haut = creer("Frame", ecran, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(250, 46), BackgroundColor3 = ENCRE })
+arrondir(haut, 23)
+local chrono = texte(haut, "10:00", 26, CREME, { Size = UDim2.fromScale(0.5, 1) })
+local perles = texte(haut, "0 perles", 20, MIEL, { Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromScale(0.5, 1) })
+
+-- Carnet des bêtises
+local carnet = creer("Frame", ecran, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 64), Size = UDim2.fromOffset(290, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = CREME })
+arrondir(carnet, 14)
+creer("UIPadding", carnet, { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14) })
+creer("UIListLayout", carnet, { Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder })
+texte(carnet, "Les bêtises du jour", 22, CORAIL, { Size = UDim2.new(1, 0, 0, 26), TextXAlignment = Enum.TextXAlignment.Left })
+local lignes: { any } = {}
+for i = 1, C.MISSIONS_PAR_MANCHE do
+	local ligne = creer("Frame", carnet, { LayoutOrder = i, Size = UDim2.new(1, 0, 0, 36), BackgroundTransparency = 1 })
+	local titre = texte(ligne, "", 15, ENCRE, { Size = UDim2.new(1, -46, 0, 19), TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd })
+	local indice = texte(ligne, "", 13, rgb(112, 98, 122), { Position = UDim2.fromOffset(0, 19), Size = UDim2.new(1, 0, 0, 16), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamMedium, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd })
+	local compte = texte(ligne, "", 17, LAGON, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(44, 19), TextXAlignment = Enum.TextXAlignment.Right })
+	lignes[i] = { cadre = ligne, titre = titre, indice = indice, compte = compte }
+end
+
+-- Annonces
+local annonces = creer("Frame", ecran, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 64), Size = UDim2.fromOffset(420, 160), BackgroundTransparency = 1 })
+creer("UIListLayout", annonces, { Padding = UDim.new(0, 6), HorizontalAlignment = Enum.HorizontalAlignment.Center })
+
+-- Pouvoirs
+local bas = creer("Frame", ecran, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), Size = UDim2.fromOffset(470, 44), BackgroundTransparency = 1 })
+creer("UIListLayout", bas, { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8), HorizontalAlignment = Enum.HorizontalAlignment.Center })
+local function jauge(): (Frame, TextLabel)
+	local fond = creer("Frame", bas, { Size = UDim2.fromOffset(150, 40), BackgroundColor3 = ENCRE, ClipsDescendants = true })
+	arrondir(fond, 12)
+	local plein = creer("Frame", fond, { Size = UDim2.fromScale(1, 1), BackgroundColor3 = LAGON })
+	arrondir(plein, 12)
+	return plein, texte(fond, "", 16, CREME, { Size = UDim2.fromScale(1, 1), ZIndex = 2 })
+end
+local jaugeEncre, texteEncre = jauge()
+local jaugeCamo, texteCamo = jauge()
+local jaugeSprint, texteSprint = jauge()
+local porte = texte(ecran, "", 18, ENCRE, { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -66), Size = UDim2.fromOffset(440, 34), BackgroundTransparency = 0, BackgroundColor3 = MIEL, Visible = false })
+arrondir(porte, 12)
+
+-- Bocal
+local bocal = creer("TextButton", ecran, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.7), Size = UDim2.fromOffset(360, 84), BackgroundColor3 = CORAIL, Font = Enum.Font.FredokaOne, TextSize = 22, TextColor3 = CREME, Text = "", Visible = false, AutoButtonColor = true })
+arrondir(bocal, 18)
+texte(bocal, "TORTILLE-TOI !\n(appuie très vite sur ce bouton ou sur Espace)", 19, CREME, { Size = UDim2.new(1, 0, 1, -14) })
+local progres = creer("Frame", bocal, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 14, 1, -8), Size = UDim2.new(0, 0, 0, 8), BackgroundColor3 = MIEL })
+arrondir(progres, 4)
+
+-- Fin de manche
+local fin = creer("Frame", ecran, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(460, 170), BackgroundColor3 = CREME, Visible = false })
+arrondir(fin, 22)
+local finTitre = texte(fin, "", 34, CORAIL, { Position = UDim2.fromOffset(20, 18), Size = UDim2.new(1, -40, 0, 50) })
+local finTexte = texte(fin, "", 19, ENCRE, { Position = UDim2.fromOffset(20, 74), Size = UDim2.new(1, -40, 0, 80) })
+
+-- Boutique
+local ouvrir = creer("TextButton", ecran, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.4, 0), Size = UDim2.fromOffset(110, 44), BackgroundColor3 = MIEL, Font = Enum.Font.FredokaOne, TextSize = 19, TextColor3 = ENCRE, Text = "Teintes" })
+arrondir(ouvrir, 14)
+local boutique = creer("Frame", ecran, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 134, 0.4, 0), Size = UDim2.fromOffset(330, 216), BackgroundColor3 = CREME, Visible = false })
+arrondir(boutique, 16)
+creer("UIPadding", boutique, { PaddingTop = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12) })
+creer("UIGridLayout", boutique, { CellSize = UDim2.fromOffset(96, 90), CellPadding = UDim2.fromOffset(9, 10), SortOrder = Enum.SortOrder.LayoutOrder })
+local boutons: { [string]: TextButton } = {}
+for i, teinte in Config.Teintes do
+	local clair = teinte.couleur.R * 0.3 + teinte.couleur.G * 0.6 + teinte.couleur.B * 0.1 > 0.55
+	local b = creer("TextButton", boutique, { LayoutOrder = i, BackgroundColor3 = teinte.couleur, Font = Enum.Font.FredokaOne, TextSize = 16, TextColor3 = if clair then ENCRE else CREME, Text = teinte.nom })
+	arrondir(b, 12)
+	b.Activated:Connect(function()
+		distant("Boutique"):FireServer(teinte.id)
+	end)
+	boutons[teinte.id] = b
+end
+ouvrir.Activated:Connect(function()
+	boutique.Visible = not boutique.Visible
+end)
+
+local function actualiserJoueur()
+	perles.Text = `{moi:GetAttribute("Perles") or 0} perles`
+	local objet = moi:GetAttribute("Porte")
+	porte.Visible = objet ~= nil
+	if objet then
+		porte.Text = `{objet} : rapporte-le au repaire !`
+	end
+	bocal.Visible = moi:GetAttribute("EnBocal") == true
+	progres.Size = UDim2.new(math.min((moi:GetAttribute("Tortille") or 0) :: number, 1), -28 * math.min((moi:GetAttribute("Tortille") or 0) :: number, 1), 0, 8)
+	local possede = string.split((moi:GetAttribute("Possede") or "") :: string, ",")
+	for _, teinte in Config.Teintes do
+		local etat = if moi:GetAttribute("Teinte") == teinte.id then "portée" elseif table.find(possede, teinte.id) then "à toi" else `{teinte.prix} perles`
+		boutons[teinte.id].Text = `{teinte.nom}\n{etat}`
+	end
+end
+moi.AttributeChanged:Connect(actualiserJoueur)
+actualiserJoueur()
+
+local finA, phase = 0, "Attente"
+distant("Etat").OnClientEvent:Connect(function(etat)
+	finA, phase = etat.finA, etat.phase
+	for i, ligne in lignes do
+		local mission = etat.missions[i]
+		ligne.cadre.Visible = mission ~= nil
+		if mission then
+			local faite = mission.fait >= mission.but
+			ligne.titre.Text = mission.texte
+			ligne.titre.TextTransparency = if faite then 0.5 else 0
+			ligne.indice.Text = if faite then "C'est fait !" else mission.indice
+			ligne.compte.Text = `{mission.fait}/{mission.but}`
+			ligne.compte.TextColor3 = if faite then rgb(70, 150, 90) else LAGON
+		end
+	end
+	fin.Visible = phase == "Fin"
+	if phase == "Fin" then
+		finTitre.Text = if etat.reussi then "Pagaille totale !" else "Le jour se couche..."
+		finTexte.Text = if etat.reussi
+			then `Toutes les bêtises sont faites. +{C.BONUS_VICTOIRE} perles pour chacun !`
+			else "Astik a presque tout nettoyé. On recommence dans un instant."
+	end
+end)
+
+distant("Annonce").OnClientEvent:Connect(function(message: string, genre: string)
+	local fond = if genre == "danger" then CORAIL elseif genre == "succes" then rgb(50, 120, 86) else ENCRE
+	local a = texte(annonces, message, 17, CREME, { Size = UDim2.fromOffset(420, 36), BackgroundTransparency = 0, BackgroundColor3 = fond })
+	arrondir(a, 12)
+	task.delay(3.5, function()
+		TweenService:Create(a, TweenInfo.new(0.4), { BackgroundTransparency = 1, TextTransparency = 1 }):Play()
+		Debris:AddItem(a, 0.5)
+	end)
+end)
+
+-- ---------------------------------------------------------------- commandes
+
+local function touche(code: Enum.KeyCode): string
+	-- Tient compte du clavier (AZERTY, QWERTY...).
+	local nom = UserInputService:GetStringForKeyCode(code)
+	return if nom ~= "" then nom else code.Name
+end
+
+local function tirer()
+	local camera = workspace.CurrentCamera
+	local perso = moi.Character
+	if not camera or not perso then
+		return
+	end
+	local point: Vector2
+	if UserInputService.MouseEnabled and UserInputService:GetLastInputType() ~= Enum.UserInputType.Touch then
+		point = UserInputService:GetMouseLocation()
+	else
+		point = camera.ViewportSize * Vector2.new(0.5, 0.42)
+	end
+	local rayon = camera:ViewportPointToRay(point.X, point.Y)
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { perso }
+	params.IgnoreWater = true
+	local vu = workspace:Raycast(rayon.Origin, rayon.Direction * 300, params)
+	distant("Encre"):FireServer(if vu then vu.Position else rayon.Origin + rayon.Direction * 300)
+end
+
+local function auDebut(action: () -> ())
+	return function(_: string, etat: Enum.UserInputState)
+		if etat == Enum.UserInputState.Begin then
+			action()
+		end
+		return Enum.ContextActionResult.Pass
+	end
+end
+
+local sprint = false
+local function changerSprint(actif: boolean)
+	sprint = actif
+	distant("Sprint"):FireServer(actif)
+end
+
+ContextActionService:BindAction("Encre", auDebut(tirer), true, Enum.KeyCode.F, Enum.KeyCode.ButtonR2)
+ContextActionService:BindAction("Camouflage", auDebut(function()
+	distant("Camouflage"):FireServer()
+end), true, Enum.KeyCode.C, Enum.KeyCode.ButtonY)
+ContextActionService:BindAction("Poser", auDebut(function()
+	distant("Poser"):FireServer()
+end), true, Enum.KeyCode.G, Enum.KeyCode.ButtonB)
+ContextActionService:BindAction("Sprint", function(_, etat, entree)
+	if entree.UserInputType == Enum.UserInputType.Touch then
+		if etat == Enum.UserInputState.Begin then
+			changerSprint(not sprint)
+		end
+	elseif etat == Enum.UserInputState.Begin then
+		changerSprint(true)
+	else
+		changerSprint(false)
+	end
+	return Enum.ContextActionResult.Pass
+end, true, Enum.KeyCode.LeftShift, Enum.KeyCode.ButtonL2)
+for i, nom in { "Encre", "Camouflage", "Poser", "Sprint" } do
+	ContextActionService:SetTitle(nom, if nom == "Camouflage" then "Cacher" else nom)
+	ContextActionService:SetPosition(nom, UDim2.new(1, -90 - ((i - 1) % 2) * 65, 1, -150 - ((i - 1) // 2) * 60))
+end
+
+local function tortiller()
+	if moi:GetAttribute("EnBocal") then
+		distant("Tortiller"):FireServer()
+	end
+end
+bocal.Activated:Connect(tortiller)
+UserInputService.InputBegan:Connect(function(entree, traite)
+	if entree.KeyCode == Enum.KeyCode.Space or entree.KeyCode == Enum.KeyCode.ButtonA then
+		tortiller()
+	elseif not traite and entree.UserInputType == Enum.UserInputType.MouseButton1 then
+		tirer()
+	end
+end)
+
+local mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+bas.Visible = not mobile
+texteSprint.Text = `Sprint [Maj]`
+
+-- ---------------------------------------------------------------- effets
+
+local SONS: { [string]: { any } } = {
+	Prise = { "rbxasset://sounds/electronicpingshort.wav", 1.4 },
+	Depot = { "rbxasset://sounds/electronicpingshort.wav", 0.8 },
+	Splotch = { "rbxasset://sounds/splat.wav", 1 },
+	Sable = { "rbxasset://sounds/splat.wav", 0.7 },
+	Cloche = { "rbxasset://sounds/electronicpingshort.wav", 0.35 },
+	Artifice = { "rbxasset://sounds/snap.mp3", 0.6 },
+}
+local COULEURS: { [string]: { Color3 } } = {
+	Prise = { MIEL },
+	Depot = { CREME, MIEL },
+	Splotch = { ENCRE },
+	Sable = { rgb(222, 184, 126) },
+	Cloche = { MIEL },
+	Artifice = { CORAIL, MIEL, rgb(120, 220, 220), CREME },
+}
+
+distant("Effet").OnClientEvent:Connect(function(genre: string, ou: Vector3)
+	local ancre = Instance.new("Part")
+	ancre.Anchored, ancre.CanCollide, ancre.CanQuery, ancre.Transparency = true, false, false, 1
+	ancre.Size, ancre.Position = Vector3.one, ou
+	ancre.Parent = workspace
+	Debris:AddItem(ancre, 3)
+
+	local reglage = SONS[genre]
+	local son = Instance.new("Sound")
+	son.SoundId, son.PlaybackSpeed, son.RollOffMaxDistance = reglage[1], reglage[2], if genre == "Cloche" or genre == "Artifice" then 400 else 90
+	son.Parent = ancre
+	son:Play()
+
+	local grand = genre == "Artifice"
+	local palette = COULEURS[genre]
+	local couleur = palette[math.random(#palette)]
+	for _ = 1, if grand then 26 else 10 do
+		local p = Instance.new("Part")
+		p.Shape = Enum.PartType.Ball
+		p.Anchored, p.CanCollide, p.CanQuery, p.CastShadow = true, false, false, false
+		p.Color = couleur
+		p.Material = if grand then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		p.Size = Vector3.one * (if grand then 1.6 else 0.7)
+		p.Position = ou
+		p.Parent = workspace
+		local direction = Random.new():NextUnitVector() * (if grand then 24 else 4)
+		TweenService:Create(p, TweenInfo.new(if grand then 1.4 else 0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = ou + direction, Size = Vector3.one * 0.1 }):Play()
+		Debris:AddItem(p, if grand then 1.5 else 0.6)
+	end
+end)
+
+-- ---------------------------------------------------------------- boucle d'affichage
+
+type Tentacule = { moteur: Motor6D, base: CFrame, rang: number, bout: boolean }
+local tentacules: { [Model]: { Tentacule } } = {}
+
+local function preparerTentacules(perso: Model): { Tentacule }
+	local liste: { Tentacule } = {}
+	for _, d in perso:GetDescendants() do
+		if d:IsA("Motor6D") then
+			table.insert(liste, { moteur = d, base = d.C0, rang = tonumber(string.match(d.Name, "%d+")) or 0, bout = string.sub(d.Name, 1, 4) == "Bout" })
+		end
+	end
+	return liste
+end
+
+local function remplir(plein: Frame, label: TextLabel, nom: string, pretA: number, recharge: number)
+	local reste = math.max(pretA - workspace:GetServerTimeNow(), 0)
+	plein.Size = UDim2.fromScale(1 - math.min(reste / recharge, 1), 1)
+	label.Text = if reste > 0 then `{nom} {math.ceil(reste)} s` else nom
+end
+
+RunService.RenderStepped:Connect(function()
+	local t = os.clock()
+	for _, joueur in Players:GetPlayers() do
+		local perso = joueur.Character
+		local racine = perso and perso.PrimaryPart
+		if perso and racine then
+			local liste: { Tentacule } = tentacules[perso] or {}
+			if #liste < 16 then
+				liste = preparerTentacules(perso)
+				tentacules[perso] = liste
+			end
+			local allure = math.min(racine.AssemblyLinearVelocity.Magnitude / 16, 1.6)
+			for _, tentacule in liste do
+				local onde = math.sin(t * (3 + allure * 9) + tentacule.rang * 2.4 - (if tentacule.bout then 0.9 else 0))
+				local ampleur = (if tentacule.bout then 0.16 else 0.07) + allure * 0.28
+				tentacule.moteur.C0 = tentacule.base * CFrame.Angles(onde * ampleur, onde * ampleur * 0.6, 0)
+			end
+		end
+	end
+	for perso in tentacules do
+		if not perso.Parent then
+			tentacules[perso] = nil
+		end
+	end
+
+	local camera = workspace.CurrentCamera
+	if camera then
+		echelle.Scale = math.clamp(camera.ViewportSize.Y / 720, 0.6, 1.4)
+	end
+	local reste = math.max(math.ceil(finA - workspace:GetServerTimeNow()), 0)
+	chrono.Text = string.format("%d:%02d", reste // 60, reste % 60)
+	chrono.TextColor3 = if phase == "Jeu" and reste <= 60 then CORAIL else CREME
+	remplir(jaugeEncre, texteEncre, `Encre [{touche(Enum.KeyCode.F)}]`, (moi:GetAttribute("EncrePrete") or 0) :: number, C.ENCRE_RECHARGE)
+	remplir(jaugeCamo, texteCamo, `Se cacher [{touche(Enum.KeyCode.C)}]`, (moi:GetAttribute("CamouflagePret") or 0) :: number, C.CAMOUFLAGE_DUREE + C.CAMOUFLAGE_RECHARGE)
+	jaugeSprint.BackgroundColor3 = if sprint then CORAIL else LAGON
+end)
+
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+end)
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="17">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <float name="FallenPartsDestroyHeight">-80</float>
+      <bool name="NeedsPivotMigration">false</bool>
+      <bool name="StreamingEnabled">false</bool>
+    </Properties>
+  </Item>
+</roblox>
